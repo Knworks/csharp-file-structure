@@ -131,3 +131,55 @@ node ./run-host.mjs '<Code実行ファイル>' '<cli.js>' ../../out/poc-win32-x6
 ```
 
 他の対象は表のRIDに替えて `dotnet publish` を実行する。Linux・macOS向けの `package-vsix.mjs` はUnixホストで実行し、引数に表のVSIX対象を指定する。MacとARM64のネイティブ実行、実際のエディタ操作、順序変更の意味に関する未決事項が、製品実装と配布に向けた確認事項として残る。
+
+## 🧪 追加PoCの結果
+
+Issue化前の追加検証はWindows x64、.NET SDK 10.0.404、同梱ランタイム10.0.15、Roslyn 5.0.0、Node.js 24.22.3 LTS、npm 11.19.1、VS Code 1.148.0で実行した。WindowsのWPF試験はWindows PowerShellをSTAで起動し、固定したローカルのXAML文字列だけを読み込んだ。
+
+| 追加検証 | 方法と結果 | 製品に残る検証 |
+| --- | --- | --- |
+| C#の順序依存 | Roslynで並び順だけが異なるコードをコンパイルして実行。フィールド値は `(1, 2)` から `(2, 1)`、暗黙の列挙値は11から1へ変化した。PoCの編集計画で初期化子付きフィールドを拒否した | G1-Bの製品ルール、各構文の網羅 |
+| Region | LFとCRLFの同じフィクスチャで、既存Region内にRegionを挿入。Roslynの対応する行を削除すると、コメント・属性・末尾改行なしを含む原文へ完全に戻った | 製品での範囲決定、混在改行、拒否条件とUI経路 |
+| XAML | 選択要素または交換相手の子孫にリソース定義を含む二方向の移動を拒否。同一ZIndexのWPFの子を交換すると、ビジュアル順の末尾がBlueからRedに変わった | 製品での検出と警告表示、フレームワーク固有挙動 |
+| XML | 実際の編集案から作った整形式XMLで `XmlSchemaSet` が既知の `xs:sequence` 違反を検出。元のXMLは適合し、スキーマにルート宣言がない文書は未評価にした | ローカルパスと信頼境界、スキーマが使えない表示 |
+| Editor API | 隔離したVS CodeにWindows x64 VSIXをインストールし、外部C#拡張なしで同梱エンジンの起動を確認。テストドライバーで取消扱い、版の古い案、単一編集、Undo、Redo、読み取り専用の内容維持を確認。セッションの読み取り専用ではAPIがtrueを返しても、本文・版は不変だった | 製品の確認画面、実際の操作競合、読み取り専用、フォーカス |
+| Webview自動操作 | 隔離したVS Codeを一時ポートで起動し、Playwrightで実Webviewのフレームを検出。キーボードによるボタン操作、Hostへのメッセージ、Hostの応答による表示更新を確認 | 製品の構造ツリー、検索・選択、支援技術と他OSの実画面 |
+| 新規出力先の確定 | Node.jsの `fs.link` で一時ファイルを新規名に確定でき、同じ名前の既存出力がある場合は `EEXIST` で失敗して既存内容が不変だった | 製品の保存ダイアログ、競合表示、各OSのファイルシステム |
+| 回帰 | 最新のWindows x64用自己完結ビルドに既存の実プロセステストを再実行し、10件合格。検査したWindows x64 VSIXは42,307,459バイト | 追加変更後の他のRIDとネイティブ起動 |
+
+[追加C#検証](../poc/technical-validation/ReadinessChecks/Program.cs)／[WPF検証](../poc/technical-validation/verify-wpf-order.ps1)／[Editor API検証](../poc/technical-validation/src/host-test.ts)／[実Webview検証](../poc/technical-validation/run-webview-probe.mjs)
+
+### 📏 追加PoCの実測値
+
+[性能計測コード](../poc/technical-validation/src/readiness-benchmark.ts) により、ウォームアップを除く20回の測定を実施した。p95は昇順の19番目。ウォーム解析はNode.jsから同梱.NETプロセスを呼ぶ往復で、Webview描画を含まない。
+
+| 測定 | 入力・結果 |
+| --- | --- |
+| 起動から `hello` 受信 | 毎回プロセスを新規起動、p95 123 ms |
+| C#のウォーム解析 | 98,901 UTF-16コード単位、5,001ノード、p95 120 ms |
+| XMLのウォーム解析 | 88,903 UTF-16コード単位、5,001ノード、p95 35 ms |
+| 文書長境界 | 262,144コード単位を受理、262,145コード単位を拒否 |
+
+実測から製品の合格値を設定した。3秒の期限内に応答すること、10,000ノードの制限、メモリ、実画面の描画性能は製品テストで確認する。 [実装への引き継ぎ](05_implementation_readiness.md)
+
+### 🔁 追加PoCの再現
+
+以下をWindows x64の `poc/technical-validation` で実行する。.NET SDKは10.0.404、Node.jsは24.22.3を使用する。
+
+```powershell
+npm ci --ignore-scripts
+npm run build
+dotnet run --project ./ReadinessChecks/ReadinessChecks.csproj -c Release
+powershell.exe -STA -NoProfile -File ./verify-wpf-order.ps1
+dotnet publish ./Analyzer/Analyzer.csproj -c Release -r win-x64 --self-contained true -o ../../out/readiness-win-x64
+$env:POC_ANALYZER = (Resolve-Path ../../out/readiness-win-x64/StructureAnalyzerPoc.exe).Path
+npm test
+node ./dist/readiness-benchmark.js
+node ./package-vsix.mjs win32-x64 ../../out/readiness-win-x64 ../../out/readiness-win-x64.vsix
+./verify-vsix.ps1 -Target win32-x64 -Path ../../out/readiness-win-x64.vsix
+node ./run-host.mjs '<Code実行ファイル>' '<cli.js>' ../../out/readiness-win-x64.vsix
+node ./run-webview-probe.mjs '<Code実行ファイル>'
+node ./verify-export-placement.mjs
+```
+
+前の章の6対象は初回PoCの結果。追加検証で製品実装の合格、各環境のネイティブ起動、Marketplace公開を判定していない。

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Analyzer/CSharpProbe.cs" Link="CSharpProbe.cs" />
+    <Compile Include="../Analyzer/MoveProbe.cs" Link="MoveProbe.cs" />
+    <Compile Include="../Analyzer/SourceNode.cs" Link="SourceNode.cs" />
+    <Compile Include="../Analyzer/XmlProbe.cs" Link="XmlProbe.cs" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+  </ItemGroup>
+</Project>

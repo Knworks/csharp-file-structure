@@ -73,7 +73,7 @@ internal static class MoveProbe
         {
             return EditPlan.Reject("xml-sibling-trivia");
         }
-        else if (language == "xaml" && IsResourceScope(parent))
+        else if (language == "xaml" && (IsResourceScope(parent) || Flatten(units).Any(IsResourceDeclaration)))
         {
             return EditPlan.Reject("xaml-resource-order");
         }
@@ -118,14 +118,19 @@ internal static class MoveProbe
     {
         for (var current = node; current is not null; current = current.Parent)
         {
-            var localName = current.Name[(current.Name.LastIndexOf(':') + 1)..];
-            if (localName == "ResourceDictionary" || localName.EndsWith(".Resources", StringComparison.Ordinal))
+            if (IsResourceDeclaration(current))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static bool IsResourceDeclaration(SourceNode node)
+    {
+        var localName = node.Name[(node.Name.LastIndexOf(':') + 1)..];
+        return localName == "ResourceDictionary" || localName.EndsWith(".Resources", StringComparison.Ordinal);
     }
 
     private static bool IsMovableCSharp(SourceNode node) => node.Kind switch
