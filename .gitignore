@@ -1,0 +1,23 @@
+# Node.js and TypeScript
+node_modules/
+/dist/
+/out/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# .NET build and IDE output
+bin/
+obj/
+TestResults/
+.vs/
+*.user
+*.suo
+
+# VS Code extension packages and test host downloads
+*.vsix
+/.vscode-test/
+
+# OS metadata
+.DS_Store
+Thumbs.db
