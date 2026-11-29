@@ -1,4 +1,4 @@
-import type { EditAction, HostMessage, ToolbarAction, TreeKey, ViewMessage, ViewRow, ViewState, ViewTarget } from "../../src/models/viewProtocol";
+import type { DialogAction, HostMessage, ToolbarAction, TreeKey, ViewMessage, ViewRow, ViewState, ViewTarget } from "../../src/models/viewProtocol";
 
 declare function acquireVsCodeApi(): { postMessage(message: ViewMessage): void };
 
@@ -32,7 +32,7 @@ let composing = false;
 let lastSentQuery: string | undefined;
 let lastSentRevision: number | undefined;
 let needsTreeFocus = false;
-let editFocus: EditAction | undefined;
+let dialogFocus: DialogAction | undefined;
 const items = new Map<string, HTMLElement>();
 const visibleIds: string[] = [];
 
@@ -264,17 +264,24 @@ toolbar.addEventListener("click", event => {
         case "expandAll": send({ type: "expand", all: "open" }); break;
         case "collapseAll": send({ type: "expand", all: "close" }); break;
         case "autoNavigate": vscode.postMessage({ type: "toggleAutoNavigate" }); break;
+        case "export":
+            if (!composing) {
+                commitSearch();
+                dialogFocus = button.id;
+                send({ type: "export", query: search.value.trim() });
+            }
+            break;
         case "moveUp":
         case "moveDown":
             if (state) {
-                editFocus = button.id;
+                dialogFocus = button.id;
                 send({ type: "move", direction: button.id === "moveUp" ? "up" : "down", ids: state.selected });
             }
             break;
         case "wrapRegion":
         case "unwrapRegion":
             if (state) {
-                editFocus = button.id;
+                dialogFocus = button.id;
                 send({ type: button.id, ids: state.selected });
             }
             break;
@@ -282,8 +289,8 @@ toolbar.addEventListener("click", event => {
 });
 
 document.addEventListener("focusin", event => {
-    if (editFocus && event.target !== element(editFocus) && event.target !== document.body) {
-        editFocus = undefined;
+    if (dialogFocus && event.target !== element(dialogFocus) && event.target !== document.body) {
+        dialogFocus = undefined;
     }
 });
 
@@ -358,15 +365,15 @@ scroller.addEventListener("scroll", () => {
 
 window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
     if (event.data?.type === "state" || event.data?.type === "structure" || event.data?.type === "error") {
-        const { state: next, editStatus, finishedEdit } = event.data;
+        const { state: next, editStatus, finishedAction } = event.data;
         render(next);
         showText(element("edit-status"), editStatus ?? "");
-        if (finishedEdit && editFocus === finishedEdit) {
-            editFocus = undefined;
-            const button = element(finishedEdit);
+        if (finishedAction && dialogFocus === finishedAction) {
+            dialogFocus = undefined;
+            const button = element(finishedAction);
             if (document.activeElement === button || document.activeElement === document.body) {
                 const row = next.interactive && next.focus ? items.get(next.focus) : undefined;
-                const target = next.reasons[finishedEdit] ? row ?? search : button;
+                const target = next.reasons[finishedAction] ? row ?? search : button;
                 if (target === search && search.disabled) {
                     button.focus();
                 } else {

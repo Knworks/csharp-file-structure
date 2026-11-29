@@ -1,15 +1,20 @@
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
+import { homedir } from "node:os";
 import { isAbsolute, posix } from "node:path";
 import * as vscode from "vscode";
 import type { EditRequest, SourceRange } from "../models/analysis";
-import type { EditAction, HostMessage, TreeKey } from "../models/viewProtocol";
+import type { DialogAction, EditAction, HostMessage, TreeKey } from "../models/viewProtocol";
 import type { AnalyzerClient } from "../services/analyzerClient";
 import type { DocumentAnalysisState, DocumentService } from "../services/documentService";
 import { captureSnapshot } from "../services/documentService";
+import { saveNewExport } from "../services/exportFile";
+import type { SaveStatus } from "../services/exportFile";
 import { readLocalXmlSchema, sameSchema } from "../services/localXmlSchema";
 import { StructureService } from "../services/structureService";
+import { exportExtensions, serializeStructure } from "../services/structureExport";
+import type { ExportFormat } from "../services/structureExport";
 import { renderWebviewHtml } from "./webviewHtml";
 
 function isTreeKey(value: unknown): value is TreeKey {
@@ -21,6 +26,18 @@ const editActions: readonly EditAction[] = ["moveUp", "moveDown", "wrapRegion", 
 const staleEdit = "文書または選択が変更されたため、編集しませんでした。現在の構造で選び直してください";
 const failedEdit = "編集を適用できませんでした。構造を更新します";
 const readonlyEdit = "読み取り専用のため、変更を適用できません";
+const staleExport = "対象の文書または検索条件が変わりました。現在の結果から出力し直してください";
+const cancelledExport = "出力を取り消しました";
+const saveMessages: Readonly<Record<SaveStatus, string>> = {
+    saved: "構造を保存しました",
+    stale: staleExport,
+    source: "元の文書と同じファイルには保存できません。別の名前を選んでください",
+    exists: "保存先が既に存在します。別の名前を選んでください",
+    conflict: "保存中に同じ名前のファイルが作成されました。別の名前を選んでください",
+    linkUnsupported: "保存先のファイルシステムはハードリンクに対応していません。コピーは利用できます",
+    linkFailed: "保存先を確定できませんでした。ハードリンクの対応状況と保存先の権限を確認してください。コピーは利用できます",
+    failed: "構造を保存できませんでした。保存先と書き込み権限を確認してください",
+};
 const editReasons: Readonly<Record<string, string>> = {
     "non-region-directive": "プリプロセッサの影響範囲を確定できないため編集できません",
     "crossing-region": "宣言と交差するRegionがあるため編集できません",
@@ -76,6 +93,8 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
     private readonly editing = new Set<string>();
     private readonly editingXml = new Set<string>();
     private editEpoch = 0;
+    private filterEpoch = 0;
+    private exporting = false;
     private statusUri?: string;
     private editStatus = "";
 
@@ -193,7 +212,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
         }
     }
 
-    public publish(type: HostMessage["type"] = "state", finishedEdit?: EditAction): void {
+    public publish(type: HostMessage["type"] = "state", finishedAction?: DialogAction): void {
         if (this.ready && this.view?.visible) {
             const state = this.structure.state(this.autoNavigate);
             const uri = state.target?.uri;
@@ -204,7 +223,10 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
                     reasons[action] = "編集処理中です";
                 }
             }
-            const message: HostMessage = { type, state: { ...state, reasons }, finishedEdit,
+            if (this.exporting && !reasons.export) {
+                reasons.export = "出力処理中です";
+            }
+            const message: HostMessage = { type, state: { ...state, reasons }, finishedAction,
                 editStatus: uri !== undefined && this.statusUri === uri ? this.editStatus : "" };
             void this.view.webview.postMessage(message);
         }
@@ -277,6 +299,9 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             case "unwrapRegion":
                 void this.edit(editor, message, message.type);
                 return;
+            case "export":
+                void this.exportStructure(editor, message);
+                return;
             case "filter":
                 if (typeof message.query === "string" && message.query.length <= 262_144) {
                     this.structure.filter(message.query);
@@ -309,6 +334,9 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             default: return;
         }
         const current = this.structure.state(this.autoNavigate);
+        if (previous.query !== current.query) {
+            this.filterEpoch++;
+        }
         if (previous.query !== current.query || !sameSelection(previous.selected, current.selected)) {
             this.invalidateEdit();
             if (!this.editing.has(editor.document.uri.toString())) {
@@ -316,6 +344,96 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             }
         }
         this.publish();
+    }
+
+    private async exportStructure(editor: vscode.TextEditor, message: Record<string, unknown>): Promise<void> {
+        const snapshot = this.structure.exportSnapshot(message.query);
+        if (this.exporting || !snapshot) {
+            return;
+        }
+
+        const document = editor.document;
+        const view = this.view;
+        const filterEpoch = this.filterEpoch;
+        const sameOrigin = (): boolean => this.view === view && Boolean(view?.visible)
+            && vscode.window.activeTextEditor === editor;
+        const isCurrent = (): boolean => sameOrigin() && !document.isClosed && document.version === message.version
+            && this.structure.accepts(message) && this.filterEpoch === filterEpoch;
+        const report = (text: string, error = false): void => {
+            void (error ? vscode.window.showErrorMessage(text) : vscode.window.showInformationMessage(text));
+        };
+        const proceed = <T>(choice: T | undefined): choice is T => {
+            if (!isCurrent()) {
+                report(staleExport);
+                return false;
+            }
+            if (choice === undefined) {
+                report(cancelledExport);
+                return false;
+            }
+            return true;
+        };
+
+        this.exporting = true;
+        this.publish();
+        let copying = false;
+        try {
+            const operation = await vscode.window.showQuickPick(["保存", "コピー"], {
+                title: `出力方法 — ${snapshot.filename}`,
+                placeHolder: "保存またはクリップボードへのコピーを選択",
+            });
+            if (!proceed(operation)) {
+                return;
+            }
+            copying = operation === "コピー";
+            const formats = (Object.keys(exportExtensions) as ExportFormat[])
+                .map(format => ({ label: format }));
+            const selectedFormat = await vscode.window.showQuickPick(formats, {
+                title: `出力形式 — ${snapshot.filename}`,
+                placeHolder: "TEXT・XML・HTMLから選択",
+            });
+            if (!proceed(selectedFormat)) {
+                return;
+            }
+            const format = selectedFormat.label;
+
+            const content = serializeStructure(snapshot, format);
+            if (copying) {
+                if (isCurrent()) {
+                    await vscode.env.clipboard.writeText(content);
+                    report("構造をクリップボードにコピーしました");
+                } else {
+                    report(staleExport);
+                }
+                return;
+            }
+
+            const extension = exportExtensions[format];
+            const source = document.uri.scheme === "file" ? document.uri : undefined;
+            const directory = source ? vscode.Uri.joinPath(source, "..") : vscode.Uri.file(homedir());
+            const destination = await vscode.window.showSaveDialog({
+                title: `構造を保存 — ${snapshot.filename}`,
+                defaultUri: vscode.Uri.joinPath(directory, `${snapshot.filename}.structure.${extension}`),
+                filters: { [format]: [extension] },
+            });
+            if (!proceed(destination)) {
+                return;
+            }
+            if (destination.scheme !== "file") {
+                report("ローカルファイルを保存先に選んでください", true);
+                return;
+            }
+
+            const result = await saveNewExport(destination.fsPath, source?.fsPath, content, isCurrent);
+            const cleanup = result.cleanupFailed ? "。一時ファイルを削除できませんでした" : "";
+            report(saveMessages[result.status] + cleanup,
+                result.cleanupFailed || (result.status !== "saved" && result.status !== "stale"));
+        } catch {
+            report(copying ? "構造をクリップボードにコピーできませんでした" : saveMessages.failed, true);
+        } finally {
+            this.exporting = false;
+            this.publish("state", sameOrigin() ? "export" : undefined);
+        }
     }
 
     private async edit(editor: vscode.TextEditor, message: Record<string, unknown>, action: EditAction): Promise<void> {

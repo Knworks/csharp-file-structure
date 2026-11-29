@@ -249,10 +249,11 @@ internal static class CSharpAnalyzer
     /// <returns>インターフェースの指定を反映した表示名。</returns>
     private static string Qualify(string name, string? qualifier) => qualifier is null ? name : $"{qualifier}.{name}";
 
-    /// <summary>AST から表示用の構文文字列を抽出します。</summary>
+    /// <summary>コメントなどのトリビアを除き、表示用の構文文字列を抽出します。</summary>
     /// <param name="node">表示に使う構文ノード。</param>
     /// <returns>空白を整えた構文文字列。</returns>
-    private static string? Text(SyntaxNode? node) => node?.WithoutTrivia().NormalizeWhitespace().ToString();
+    private static string? Text(SyntaxNode? node) =>
+        node?.ReplaceTrivia(node.DescendantTrivia(), static (_, _) => default).NormalizeWhitespace().ToString();
 
     /// <summary>識別位置を確定できる宣言を結果モデルに変換します。</summary>
     /// <param name="member">対象の宣言構文。</param>

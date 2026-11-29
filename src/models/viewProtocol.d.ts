@@ -21,6 +21,7 @@ export type ToolbarAction = "expandAll" | "collapseAll" | "moveUp" | "moveDown"
     | "wrapRegion" | "unwrapRegion" | "export";
 
 export type EditAction = Extract<ToolbarAction, "moveUp" | "moveDown" | "wrapRegion" | "unwrapRegion">;
+export type DialogAction = EditAction | "export";
 
 export interface ViewState {
     readonly target: ViewTarget | null;
@@ -47,7 +48,7 @@ export type HostMessage = {
     readonly type: "state" | "structure" | "error";
     readonly state: ViewState;
     readonly editStatus?: string;
-    readonly finishedEdit?: EditAction;
+    readonly finishedAction?: DialogAction;
 };
 
 export type SelectionMode = "single" | "toggle" | "range";
@@ -55,7 +56,8 @@ export type TreeKey = "ArrowUp" | "ArrowDown" | "Home" | "End" | "ArrowLeft" | "
 
 export type ViewMessage = { readonly type: "ready" | "toggleAutoNavigate" }
     | (ViewTarget & (
-        | { readonly type: "retry" | "export" }
+        | { readonly type: "retry" }
+        | { readonly type: "export"; readonly query: string }
         | { readonly type: "wrapRegion" | "unwrapRegion"; readonly ids: readonly string[] }
         | { readonly type: "move"; readonly direction: "up" | "down"; readonly ids: readonly string[] }
         | { readonly type: "filter"; readonly query: string }
