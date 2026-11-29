@@ -28,6 +28,11 @@ if (webview && !/^export \{\};?\s*$/m.test(webview)) {
 if (/\brequire\(|\bexports\./.test(webview)) {
     failures.push("dist/webview/main.js contains CommonJS constructs");
 }
+for (const file of ["styles.css", "codicon.css", "codicon.ttf", "codicon-LICENSE.txt", "codicon-LICENSE-CODE.txt"]) {
+    if (!existsSync(join(root, "dist", "webview", file))) {
+        failures.push(`missing: dist/webview/${file}`);
+    }
+}
 
 for (const file of ["StructureAnalyzer.dll", "StructureAnalyzer.runtimeconfig.json", "Microsoft.CodeAnalysis.CSharp.dll"]) {
     readOutput(join("bin", "analyzer", file));

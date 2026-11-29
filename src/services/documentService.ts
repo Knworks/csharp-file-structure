@@ -144,6 +144,9 @@ export class DocumentService {
                 this.setState({ kind: "loading" });
                 this.timer = setTimeout(analyze, delay);
             }
+        } else {
+            // Keep the view in sync with the editor while the analyzer is recovering.
+            this.setState({ kind: "loading" });
         }
     }
 

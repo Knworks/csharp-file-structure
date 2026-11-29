@@ -7,10 +7,12 @@ describe("renderWebviewHtml", () => {
         cspSource: "https://webview.example",
         nonce: "abc123",
         scriptUri: "https://webview.example/main.js",
+        stylesUri: "https://webview.example/styles.css",
+        iconsUri: "https://webview.example/codicon.css",
     });
 
     it("restricts scripts to the nonce and denies other sources by default", () => {
-        assert.match(html, /Content-Security-Policy" content="default-src 'none'; style-src https:\/\/webview\.example; script-src 'nonce-abc123'"/);
+        assert.match(html, /Content-Security-Policy" content="default-src 'none'; style-src https:\/\/webview\.example; font-src https:\/\/webview\.example; script-src 'nonce-abc123'"/);
     });
 
     it("loads only the bundled entry point as a nonce-authorized module", () => {
