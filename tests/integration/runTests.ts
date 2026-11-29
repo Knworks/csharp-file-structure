@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { runTests } from "@vscode/test-electron";
+import { quotePathForLaunch } from "./launchArguments";
 
 const minimumSupportedVsCode = "1.148.0";
 
@@ -21,11 +22,12 @@ async function main(): Promise<void> {
 
         await runTests({
             version: minimumSupportedVsCode,
-            extensionDevelopmentPath: repositoryRoot,
-            extensionTestsPath: join(__dirname, "suite", "index"),
+            extensionDevelopmentPath: quotePathForLaunch(repositoryRoot),
+            extensionTestsPath: quotePathForLaunch(join(__dirname, "suite", "index")),
+            extensionTestsEnv: { CSHARP_FILE_STRUCTURE_EXPECTED_ROOT: repositoryRoot },
             launchArgs: [
-                "--user-data-dir", userData,
-                "--extensions-dir", join(profileRoot, "extensions"),
+                `--user-data-dir=${quotePathForLaunch(userData)}`,
+                `--extensions-dir=${quotePathForLaunch(join(profileRoot, "extensions"))}`,
                 "--disable-extensions",
                 "--disable-gpu",
                 "--disable-workspace-trust",
@@ -33,6 +35,10 @@ async function main(): Promise<void> {
                 "--skip-release-notes",
             ],
         });
+        // VS Code writes its logs below the profile it was given, so this shows the isolated path was used as one argument.
+        if (!existsSync(join(userData, "logs"))) {
+            throw new Error(`VS Code did not use the isolated profile at ${userData}`);
+        }
     } finally {
         rmSync(profileRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }

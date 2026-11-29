@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import * as vscode from "vscode";
+import type { ExtensionApi } from "../../../src/extension";
 import { extensionId, showStructureCommandId, structureViewId } from "../../../src/identifiers";
+
+const viewResolutionTimeoutMs = 30_000;
 
 /** Entry point called by VS Code inside the isolated Extension Host. */
 export async function run(): Promise<void> {
@@ -8,6 +11,11 @@ export async function run(): Promise<void> {
 
     const extension = vscode.extensions.getExtension(extensionId);
     assert.ok(extension, `extension ${extensionId} is not loaded`);
+    assert.equal(
+        extension.extensionPath.toLowerCase(),
+        process.env.CSHARP_FILE_STRUCTURE_EXPECTED_ROOT?.toLowerCase(),
+        "the extension must be loaded from the checkout under test",
+    );
 
     const contributes = extension.packageJSON.contributes as {
         views: Record<string, { id: string; type: string }[]>;
@@ -15,12 +23,31 @@ export async function run(): Promise<void> {
     const views = Object.values(contributes.views).flat();
     assert.ok(views.some((view) => view.id === structureViewId && view.type === "webview"));
 
-    await extension.activate();
+    const api = await extension.activate() as ExtensionApi;
     assert.equal(extension.isActive, true);
+    assert.equal(api.hasResolvedStructureView, false, "the view must not be initialized before it is shown");
 
     const commands = await vscode.commands.getCommands(true);
     assert.ok(commands.includes(showStructureCommandId));
     assert.ok(commands.includes(`${structureViewId}.focus`));
 
+    // The focus command returns before VS Code resolves the view, so observe the provider directly.
+    const resolved = waitForViewResolution(api, viewResolutionTimeoutMs);
     await vscode.commands.executeCommand(showStructureCommandId);
+    await resolved;
+    assert.equal(api.hasResolvedStructureView, true);
+}
+
+function waitForViewResolution(api: ExtensionApi, timeoutMs: number): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+            subscription.dispose();
+            reject(new Error(`The structure view provider was not resolved within ${timeoutMs} ms.`));
+        }, timeoutMs);
+        const subscription = api.onDidResolveStructureView(() => {
+            clearTimeout(timer);
+            subscription.dispose();
+            resolve();
+        });
+    });
 }
