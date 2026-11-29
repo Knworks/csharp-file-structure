@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import * as vscode from "vscode";
 import type { ExtensionApi } from "../../../src/extension";
 import { extensionId, showStructureCommandId, structureViewId } from "../../../src/identifiers";
+import type { AnalysisResult } from "../../../src/models/analysis";
 
 const viewResolutionTimeoutMs = 30_000;
 
@@ -38,10 +39,51 @@ export async function run(): Promise<void> {
     await resolved;
     assert.equal(api.hasResolvedStructureView, true);
 
+    await verifyUnsavedAnalysis(api);
+
     // VS Code can exit 0 without running the suite, so the launcher requires this marker.
     const resultFile = process.env.CSHARP_FILE_STRUCTURE_RESULT_FILE;
     assert.ok(resultFile, "CSHARP_FILE_STRUCTURE_RESULT_FILE is not set");
     writeFileSync(resultFile, extension.extensionPath);
+}
+
+async function verifyUnsavedAnalysis(api: ExtensionApi): Promise<void> {
+    const document = await vscode.workspace.openTextDocument({ language: "csharp", content: "class Before {}" });
+    const editor = await vscode.window.showTextDocument(document);
+    try {
+        assert.equal(document.uri.scheme, "untitled");
+        const initial = waitForAnalysis(api, document.uri.toString(), document.version);
+        api.documentAnalysis.setVisible(true);
+        assert.deepEqual((await initial).roots.map(node => node.name), ["Before"]);
+
+        const edited = waitForAnalysis(api, document.uri.toString(), document.version + 1);
+        assert.equal(await editor.edit(builder => builder.replace(new vscode.Range(0, 6, 0, 12), "未保存")), true);
+        const result = await edited;
+        assert.equal(result.version, document.version);
+        assert.deepEqual(result.roots.map(node => node.name), ["未保存"]);
+        const range = result.roots[0]!.selectionRange;
+        assert.equal(document.getText(new vscode.Range(document.positionAt(range.start), document.positionAt(range.end))), "未保存");
+        assert.equal(document.isDirty, true);
+        console.log("G1-A/G3-A: active untitled text, version and UTF-16 selection verified in VS Code");
+    } finally {
+        api.documentAnalysis.setVisible(false);
+    }
+}
+
+function waitForAnalysis(api: ExtensionApi, uri: string, minimumVersion: number): Promise<AnalysisResult> {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            subscription.dispose();
+            reject(new Error("The active document did not produce the expected analysis version."));
+        }, 10_000);
+        const subscription = api.onDidChangeDocumentAnalysis(state => {
+            if (state.kind === "result" && state.result.uri === uri && state.result.version >= minimumVersion) {
+                clearTimeout(timer);
+                subscription.dispose();
+                resolve(state.result);
+            }
+        });
+    });
 }
 
 function waitForViewResolution(api: ExtensionApi, timeoutMs: number): Promise<void> {

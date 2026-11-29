@@ -1,0 +1,198 @@
+import { posix } from "node:path";
+import type { AnalysisResult, DocumentSnapshot, SourceLanguage } from "../models/analysis";
+import { AnalyzerFault, AnalyzerRequestError } from "./analyzerClient";
+import type { AnalyzerClient } from "./analyzerClient";
+
+const editDebounceMs = 200;
+const retryDelayMs = 500;
+
+export interface SourceDocument {
+    readonly scheme: string;
+    readonly path: string;
+    readonly uri: string;
+    readonly version: number;
+    readonly languageId: string;
+    readonly eol: "lf" | "crlf";
+    getText(): string;
+}
+
+export type DocumentAnalysisState =
+    | { readonly kind: "hidden" | "unsupported" | "loading" }
+    | { readonly kind: "result"; readonly result: AnalysisResult }
+    | { readonly kind: "failure"; readonly canRetry: true };
+
+/** Use the URI path for named files and the language mode for untitled or extensionless documents. */
+export function captureSnapshot(document: SourceDocument | undefined): DocumentSnapshot | undefined {
+    const language = document === undefined ? undefined : sourceLanguage(document);
+    if (document === undefined || language === undefined) {
+        return undefined;
+    }
+    return { uri: document.uri, version: document.version, language, text: document.getText(), eol: document.eol };
+}
+
+function sourceLanguage(document: SourceDocument): SourceLanguage | undefined {
+    if (document.scheme !== "file" && document.scheme !== "untitled") {
+        return undefined;
+    }
+    const extension = posix.extname(document.path).toLowerCase();
+    if (document.scheme === "untitled" || extension === "") {
+        const language = document.languageId;
+        return language === "csharp" || language === "xaml" || language === "xml" ? language : undefined;
+    }
+    switch (extension) {
+        case ".cs": return "csharp";
+        case ".xaml": return "xaml";
+        case ".xml": return "xml";
+        default: return undefined;
+    }
+}
+
+/** Tracks the currently visible editor, discards stale results and coordinates recovery. */
+export class DocumentService {
+    private visible = false;
+    private generation = 0;
+    private timer?: NodeJS.Timeout;
+    private recovery?: NodeJS.Timeout;
+    private retrying = false;
+    private visibilityEpoch = 0;
+    private blocked = false;
+    private currentState: DocumentAnalysisState = { kind: "hidden" };
+
+    public constructor(
+        private readonly analyzer: Pick<AnalyzerClient, "analyze" | "discardQueuedAnalysis">,
+        private readonly activeDocument: () => SourceDocument | undefined,
+        private readonly publish: (state: DocumentAnalysisState) => void,
+    ) {}
+
+    public get state(): DocumentAnalysisState {
+        return this.currentState;
+    }
+
+    /** The structure view supplies its visibility when it is connected. */
+    public setVisible(visible: boolean): void {
+        if (visible !== this.visible) {
+            this.visible = visible;
+            this.visibilityEpoch++;
+            this.refresh();
+        }
+    }
+
+    public activeEditorChanged(): void {
+        this.refresh();
+    }
+
+    public documentChanged(uri: string): void {
+        if (this.activeDocument()?.uri === uri) {
+            this.refresh(editDebounceMs);
+        }
+    }
+
+    /** Starts a fresh analysis after the user selects 再解析. */
+    public retry(): void {
+        if (this.visible && this.blocked) {
+            this.blocked = false;
+            this.refresh();
+        }
+    }
+
+    /** Recover the current analysis after a transport fault during editing. */
+    public recoverAfterTransportFailure(): void {
+        if (this.visible && !this.blocked && !this.retrying && this.recovery === undefined && this.hasSupportedDocument()) {
+            this.queueRecovery();
+        }
+    }
+
+    public dispose(): void {
+        this.setVisible(false);
+    }
+
+    private refresh(delay = 0): void {
+        const generation = ++this.generation;
+        clearTimeout(this.timer);
+        this.analyzer.discardQueuedAnalysis();
+        if (!this.visible) {
+            clearTimeout(this.recovery);
+            this.recovery = undefined;
+            this.retrying = false;
+            this.setState({ kind: "hidden" });
+        } else if (!this.hasSupportedDocument()) {
+            this.setState({ kind: "unsupported" });
+        } else if (this.blocked) {
+            this.setState({ kind: "failure", canRetry: true });
+        } else if (this.recovery === undefined && !this.retrying) {
+            const analyze = (): void => this.start(generation, false);
+            if (delay === 0) {
+                analyze();
+            } else {
+                this.setState({ kind: "loading" });
+                this.timer = setTimeout(analyze, delay);
+            }
+        }
+    }
+
+    private start(generation: number, recovering: boolean): void {
+        const snapshot = captureSnapshot(this.activeDocument());
+        if (snapshot === undefined) {
+            this.setState({ kind: "unsupported" });
+            return;
+        }
+        const visibilityEpoch = this.visibilityEpoch;
+        this.retrying = recovering;
+        this.setState({ kind: "loading" });
+        void this.analyzer.analyze(snapshot).then(result => {
+            if (visibilityEpoch !== this.visibilityEpoch) {
+                return;
+            }
+            if (recovering) {
+                this.retrying = false;
+            }
+            const current = this.activeDocument();
+            if (this.visible && generation === this.generation && current?.uri === result.uri
+                && current.version === result.version && sourceLanguage(current) === snapshot.language
+                && result.uri === snapshot.uri && result.version === snapshot.version) {
+                this.setState({ kind: "result", result });
+            } else if (recovering && generation !== this.generation) {
+                this.refresh();
+            }
+        }, (error: unknown) => {
+            if (visibilityEpoch !== this.visibilityEpoch || this.blocked || this.recovery !== undefined
+                || (error instanceof AnalyzerRequestError && error.code === "superseded")) {
+                return;
+            }
+            if (recovering) {
+                this.retrying = false;
+            }
+            if (!this.hasSupportedDocument()) {
+                this.setState({ kind: "unsupported" });
+                return;
+            }
+            if (error instanceof AnalyzerFault && !recovering) {
+                this.queueRecovery();
+            } else if (recovering || generation === this.generation) {
+                this.blocked = true;
+                this.analyzer.discardQueuedAnalysis();
+                clearTimeout(this.timer);
+                this.setState({ kind: "failure", canRetry: true });
+            }
+        });
+    }
+
+    private queueRecovery(): void {
+        clearTimeout(this.timer);
+        this.recovery = setTimeout(() => {
+            this.recovery = undefined;
+            this.start(this.generation, true);
+        }, retryDelayMs);
+        this.setState({ kind: "loading" });
+    }
+
+    private setState(state: DocumentAnalysisState): void {
+        this.currentState = state;
+        this.publish(state);
+    }
+
+    private hasSupportedDocument(): boolean {
+        const document = this.activeDocument();
+        return document !== undefined && sourceLanguage(document) !== undefined;
+    }
+}
