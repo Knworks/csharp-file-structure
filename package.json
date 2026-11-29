@@ -33,6 +33,17 @@
   ],
   "main": "./dist/host/extension.js",
   "contributes": {
+    "configuration": {
+      "title": "C# File Structure",
+      "properties": {
+        "csharpFileStructure.autoNavigate": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Reveal the source location when a structure row is selected with a single click."
+        }
+      }
+    },
     "viewsContainers": {
       "activitybar": [
         {
@@ -62,7 +73,7 @@
   "scripts": {
     "build": "npm run build:host && npm run build:webview && npm run build:analyzer && node scripts/verify-build.mjs",
     "build:host": "tsc --project tsconfig.host.json",
-    "build:webview": "tsc --project tsconfig.webview.json",
+    "build:webview": "tsc --project tsconfig.webview.json && node scripts/copy-webview-assets.mjs",
     "build:analyzer": "dotnet restore analyzer/StructureAnalyzer/StructureAnalyzer.csproj --locked-mode && dotnet build analyzer/StructureAnalyzer/StructureAnalyzer.csproj --configuration Release --no-restore --output bin/analyzer",
     "build:tests": "tsc --project tsconfig.test.json",
     "test": "npm run build:tests && node --test \"out/tests/unit/**/*.test.js\"",
@@ -71,7 +82,9 @@
   "devDependencies": {
     "@types/node": "22.15.3",
     "@types/vscode": "1.146.0",
+    "@vscode/codicons": "0.0.45",
     "@vscode/test-electron": "2.5.2",
+    "playwright-core": "1.65.1",
     "typescript": "5.9.3"
   }
 }

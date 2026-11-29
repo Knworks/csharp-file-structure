@@ -17,7 +17,6 @@ export interface ExtensionApi {
 }
 
 export function activate(context: vscode.ExtensionContext): ExtensionApi {
-    const provider = new StructureViewProvider(context.extensionUri);
     const output = vscode.window.createOutputChannel("C# File Structure");
     const changed = new vscode.EventEmitter<DocumentAnalysisState>();
     analyzer = new AnalyzerClient(analyzerExecutable(context.extensionPath), [], (code, recoverable) => {
@@ -26,7 +25,11 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
             documents?.recoverAfterTransportFailure();
         }
     });
-    const service = new DocumentService(analyzer, activeSourceDocument, state => changed.fire(state));
+    const service = new DocumentService(analyzer, activeSourceDocument, state => {
+        provider.updateAnalysis(state);
+        changed.fire(state);
+    });
+    const provider = new StructureViewProvider(context.extensionUri, service);
     let diffTabActive = isDiffTabActive();
     documents = service;
     context.subscriptions.push(
@@ -53,6 +56,15 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
         vscode.workspace.onDidOpenTextDocument(document => {
             if (vscode.window.activeTextEditor?.document === document) {
                 service.activeEditorChanged();
+            }
+        }),
+        vscode.workspace.onDidChangeConfiguration(event => {
+            const uri = vscode.window.activeTextEditor?.document.uri;
+            if (uri?.scheme === "file" && (event.affectsConfiguration("files.readonlyInclude", uri)
+                || event.affectsConfiguration("files.readonlyExclude", uri))) {
+                provider.updateAnalysis(service.state);
+            } else if (event.affectsConfiguration("csharpFileStructure.autoNavigate")) {
+                provider.publish();
             }
         }),
         vscode.window.registerWebviewViewProvider(structureViewId, provider),
