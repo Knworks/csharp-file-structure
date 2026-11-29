@@ -53,7 +53,7 @@ export class DocumentService {
     private generation = 0;
     private timer?: NodeJS.Timeout;
     private editDeadline?: number;
-    private recovery?: NodeJS.Timeout;
+    private recovery?: { readonly deadline: number; readonly timer: NodeJS.Timeout };
     private retrying = false;
     // An acknowledgement alone does not reset the budget if the replacement fails while idle.
     private recoveryAttempted = false;
@@ -129,7 +129,7 @@ export class DocumentService {
         clearTimeout(this.timer);
         this.analyzer.discardQueuedAnalysis();
         if (!this.visible) {
-            clearTimeout(this.recovery);
+            clearTimeout(this.recovery?.timer);
             this.recovery = undefined;
             this.retrying = false;
             this.recoveryAttempted = false;
@@ -138,7 +138,10 @@ export class DocumentService {
             this.setState({ kind: "unsupported" });
         } else if (this.blocked) {
             this.setState({ kind: "failure", canRetry: true });
-        } else if (this.recovery === undefined && !this.retrying) {
+        } else if (this.recovery) {
+            this.setState({ kind: "loading" });
+            this.scheduleRecovery(this.recovery.deadline);
+        } else if (!this.retrying) {
             const analyze = (): void => this.start(generation, false);
             const delay = Math.max(0, Math.ceil((editDeadline ?? 0) - performance.now()));
             if (delay === 0) {
@@ -212,11 +215,21 @@ export class DocumentService {
 
     private queueRecovery(): void {
         clearTimeout(this.timer);
-        this.recovery = setTimeout(() => {
+        this.scheduleRecovery(performance.now() + retryDelayMs);
+        this.setState({ kind: "loading" });
+    }
+
+    private scheduleRecovery(deadline: number): void {
+        clearTimeout(this.recovery?.timer);
+        // Recovery may wait for an edit, but edits and editor switches never shorten the transport delay.
+        const delay = Math.ceil(Math.max(deadline, this.editDeadline ?? 0) - performance.now());
+        if (delay > 0) {
+            const timer = setTimeout(() => this.scheduleRecovery(deadline), delay);
+            this.recovery = { deadline, timer };
+        } else {
             this.recovery = undefined;
             this.start(this.generation, true);
-        }, retryDelayMs);
-        this.setState({ kind: "loading" });
+        }
     }
 
     private setState(state: DocumentAnalysisState): void {
