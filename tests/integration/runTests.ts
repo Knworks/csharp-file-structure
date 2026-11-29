@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { runTests } from "@vscode/test-electron";
-import { quotePathForLaunch } from "./launchArguments";
+import { downloadAndUnzipVSCode } from "@vscode/test-electron";
+import { buildLaunchArguments, runWithoutShell } from "./launchArguments";
 
 const minimumSupportedVsCode = "1.148.0";
 
@@ -20,21 +20,29 @@ async function main(): Promise<void> {
             "extensions.autoUpdate": false,
         }));
 
-        await runTests({
+        // VS Code cannot start from an install path containing "%", so the cache can be moved elsewhere.
+        const executable = await downloadAndUnzipVSCode({
             version: minimumSupportedVsCode,
-            extensionDevelopmentPath: quotePathForLaunch(repositoryRoot),
-            extensionTestsPath: quotePathForLaunch(join(__dirname, "suite", "index")),
-            extensionTestsEnv: { CSHARP_FILE_STRUCTURE_EXPECTED_ROOT: repositoryRoot },
-            launchArgs: [
-                `--user-data-dir=${quotePathForLaunch(userData)}`,
-                `--extensions-dir=${quotePathForLaunch(join(profileRoot, "extensions"))}`,
-                "--disable-extensions",
-                "--disable-gpu",
-                "--disable-workspace-trust",
-                "--skip-welcome",
-                "--skip-release-notes",
-            ],
+            cachePath: process.env.CSHARP_FILE_STRUCTURE_VSCODE_CACHE,
         });
+        const resultFile = join(profileRoot, "suite-result.txt");
+        await runWithoutShell(
+            executable,
+            buildLaunchArguments({
+                extensionDevelopmentPath: repositoryRoot,
+                extensionTestsPath: join(__dirname, "suite", "index"),
+                userDataDir: userData,
+                extensionsDir: join(profileRoot, "extensions"),
+            }),
+            {
+                ...process.env,
+                CSHARP_FILE_STRUCTURE_EXPECTED_ROOT: repositoryRoot,
+                CSHARP_FILE_STRUCTURE_RESULT_FILE: resultFile,
+            },
+        );
+        if (!existsSync(resultFile)) {
+            throw new Error("VS Code exited with 0 but the integration suite did not complete.");
+        }
         // VS Code writes its logs below the profile it was given, so this shows the isolated path was used as one argument.
         if (!existsSync(join(userData, "logs"))) {
             throw new Error(`VS Code did not use the isolated profile at ${userData}`);

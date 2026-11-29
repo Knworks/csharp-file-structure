@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import * as vscode from "vscode";
 import type { ExtensionApi } from "../../../src/extension";
 import { extensionId, showStructureCommandId, structureViewId } from "../../../src/identifiers";
@@ -36,6 +37,11 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand(showStructureCommandId);
     await resolved;
     assert.equal(api.hasResolvedStructureView, true);
+
+    // VS Code can exit 0 without running the suite, so the launcher requires this marker.
+    const resultFile = process.env.CSHARP_FILE_STRUCTURE_RESULT_FILE;
+    assert.ok(resultFile, "CSHARP_FILE_STRUCTURE_RESULT_FILE is not set");
+    writeFileSync(resultFile, extension.extensionPath);
 }
 
 function waitForViewResolution(api: ExtensionApi, timeoutMs: number): Promise<void> {
