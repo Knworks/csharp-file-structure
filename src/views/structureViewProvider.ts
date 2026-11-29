@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { posix } from "node:path";
+import { isAbsolute, posix } from "node:path";
 import * as vscode from "vscode";
 import type { SourceRange } from "../models/analysis";
 import type { HostMessage, TreeKey } from "../models/viewProtocol";
@@ -10,6 +10,30 @@ import { renderWebviewHtml } from "./webviewHtml";
 function isTreeKey(value: unknown): value is TreeKey {
     return value === "ArrowUp" || value === "ArrowDown" || value === "ArrowLeft"
         || value === "ArrowRight" || value === "Home" || value === "End";
+}
+
+/** Uses VS Code's own glob syntax to evaluate the effective per-resource settings. */
+function isConfiguredReadonly(document: vscode.TextDocument): boolean {
+    if (document.uri.scheme !== "file") {
+        return false;
+    }
+    const settings = vscode.workspace.getConfiguration("files", document.uri);
+    const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+    const matches = (setting: "readonlyInclude" | "readonlyExclude"): boolean => {
+        const patterns = settings.get<unknown>(setting);
+        if (typeof patterns !== "object" || patterns === null || Array.isArray(patterns)) {
+            return false;
+        }
+        return Object.entries(patterns).some(([value, enabled]) => {
+            const pattern = value.trim().replace(/^[A-Z](?=:)/, drive => drive.toLowerCase());
+            if (enabled !== true || !pattern) {
+                return false;
+            }
+            const scoped = folder && !isAbsolute(pattern) ? new vscode.RelativePattern(folder, pattern) : pattern;
+            return vscode.languages.match({ pattern: scoped }, document) > 0;
+        });
+    };
+    return matches("readonlyInclude") && !matches("readonlyExclude");
 }
 
 /** Connects VS Code's view lifecycle and editor actions to Host-owned structure state. */
@@ -78,7 +102,8 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             filename: posix.basename(document.uri.path) || document.fileName,
             path: document.isUntitled ? document.fileName : document.uri.fsPath,
             languageId: document.languageId,
-            readonly: this.readonlyFile || vscode.workspace.fs.isWritableFileSystem(document.uri.scheme) === false,
+            readonly: this.readonlyFile || vscode.workspace.fs.isWritableFileSystem(document.uri.scheme) === false
+                || isConfiguredReadonly(document),
         }, state);
         this.publish(state.kind === "result" ? "structure" : state.kind === "failure" ? "error" : "state");
     }

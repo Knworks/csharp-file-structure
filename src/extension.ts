@@ -59,7 +59,11 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
             }
         }),
         vscode.workspace.onDidChangeConfiguration(event => {
-            if (event.affectsConfiguration("csharpFileStructure.autoNavigate")) {
+            const uri = vscode.window.activeTextEditor?.document.uri;
+            if (uri?.scheme === "file" && (event.affectsConfiguration("files.readonlyInclude", uri)
+                || event.affectsConfiguration("files.readonlyExclude", uri))) {
+                provider.updateAnalysis(service.state);
+            } else if (event.affectsConfiguration("csharpFileStructure.autoNavigate")) {
                 provider.publish();
             }
         }),

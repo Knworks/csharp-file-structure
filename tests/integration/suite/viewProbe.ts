@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { constants, readFileSync } from "node:fs";
+import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
@@ -112,7 +113,8 @@ export async function verifyView(probe: ReturnType<typeof observeView>): Promise
             await item(frame, "Class Demo").waitFor();
             await verifySearchAndSelection(page, frame, codeEditor, probe);
             await verifyFollowing(frame, root, codeEditor, probe);
-            await verifyLayout(page, codeEditor);
+            const currentFrame = await verifyLayout(page, codeEditor);
+            await verifyReadonlySetting(currentFrame, root, probe);
             const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
             assert.equal(settings["csharpFileStructure.autoNavigate"], true);
             assert.equal(vscode.workspace.getConfiguration("csharpFileStructure").inspect("autoNavigate")?.workspaceValue, undefined);
@@ -292,7 +294,7 @@ async function verifyFollowing(frame: Frame, root: string, editor: vscode.TextEd
     console.log(`G3-B: C#/XAML/XML/unsupported, same-document reconciliation, stale node request/late real response, hidden suppression and visible resume (debounce ${Math.round(requested.time - changed)} ms).`);
 }
 
-async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<void> {
+async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<Frame> {
     // Redisplaying the sidebar may recreate the inner document.
     const frame = await until(async () => {
         for (const candidate of page.frames()) {
@@ -383,6 +385,49 @@ async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<void
     await expectAttribute(root, "aria-expanded", "false");
     assert.equal(await region.count(), 0);
     console.log("G3-B/G3-F: keyboard expand-all and collapse-all updated the real tree and ARIA.");
+    return frame;
+}
+
+async function verifyReadonlySetting(frame: Frame, root: string, probe: ReturnType<typeof observeView>): Promise<void> {
+    const filename = "ConfiguredReadonly.cs";
+    const source = "class ConfiguredReadonly { void First() {} void Second() {} }";
+    const configuration = vscode.workspace.getConfiguration("files");
+    const target = vscode.ConfigurationTarget.Global;
+    const include = { "**/ConfiguredReadonly.cs": true };
+    const reason = "読み取り専用の文書です";
+    await configuration.update("readonlyInclude", include, target);
+    try {
+        const editor = await showFile(root, filename, source);
+        await access(editor.document.uri.fsPath, constants.W_OK);
+        const stat = await vscode.workspace.fs.stat(editor.document.uri);
+        assert.equal((stat.permissions ?? 0) & vscode.FilePermission.Readonly, 0);
+        const selected = item(frame, "Method First() void");
+        await selected.click();
+        await expectAttribute(selected, "aria-selected", "true");
+        const move = frame.getByRole("button", { name: "下へ移動" });
+        await expectAttribute(move, "aria-disabled", "true");
+        await expectAttribute(move, "title", `下へ移動 — ${reason}`);
+        await expectAttribute(move, "aria-describedby", "moveDown-reason");
+        assert.equal(await frame.locator("#moveDown-reason").textContent(), reason);
+        await move.focus();
+        await expectFocused(move);
+        assert.equal(await frame.locator("#toolbar-reason").innerText(), reason);
+        const requestCount = probe.messages.length;
+        await move.press("Enter");
+        assert.equal(probe.messages.slice(requestCount).some(message => message.type === "move"), false);
+
+        // The open document reflects configuration changes without a file switch or a text edit.
+        await configuration.update("readonlyExclude", include, target);
+        await expectAttribute(move, "title", "下へ移動 — 編集機能は準備中です");
+        await configuration.update("readonlyExclude", undefined, target);
+        await expectAttribute(move, "title", `下へ移動 — ${reason}`);
+        assert.equal(editor.document.getText(), source);
+        assert.equal(editor.document.isDirty, false);
+        console.log("R1/G3-F: writable C# file marked read-only by files.readonlyInclude; pointer, keyboard, ARIA and live exclusion verified.");
+    } finally {
+        await configuration.update("readonlyExclude", undefined, target);
+        await configuration.update("readonlyInclude", undefined, target);
+    }
 }
 
 async function showFile(root: string, name: string, contents: string): Promise<vscode.TextEditor> {

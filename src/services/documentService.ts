@@ -52,6 +52,7 @@ export class DocumentService {
     private visible = false;
     private generation = 0;
     private timer?: NodeJS.Timeout;
+    private editDeadline?: number;
     private recovery?: NodeJS.Timeout;
     private retrying = false;
     // An acknowledgement alone does not reset the budget if the replacement fails while idle.
@@ -85,7 +86,7 @@ export class DocumentService {
 
     public documentChanged(uri: string): void {
         if (this.activeDocument()?.uri === uri) {
-            this.refresh(editDebounceMs);
+            this.refresh(performance.now() + editDebounceMs);
         }
     }
 
@@ -122,7 +123,8 @@ export class DocumentService {
         this.setVisible(false);
     }
 
-    private refresh(delay = 0): void {
+    private refresh(editDeadline?: number): void {
+        this.editDeadline = editDeadline;
         const generation = ++this.generation;
         clearTimeout(this.timer);
         this.analyzer.discardQueuedAnalysis();
@@ -138,6 +140,7 @@ export class DocumentService {
             this.setState({ kind: "failure", canRetry: true });
         } else if (this.recovery === undefined && !this.retrying) {
             const analyze = (): void => this.start(generation, false);
+            const delay = Math.max(0, Math.ceil((editDeadline ?? 0) - performance.now()));
             if (delay === 0) {
                 analyze();
             } else {
@@ -178,7 +181,8 @@ export class DocumentService {
                 }
                 this.setState({ kind: "result", result });
             } else if (recovering && generation !== this.generation && this.recovery === undefined && !this.blocked) {
-                this.refresh();
+                // Resume the latest editor change at its original deadline, even if no timer was armed during recovery.
+                this.refresh(this.editDeadline);
             }
         }, (error: unknown) => {
             // Connection faults are handled by the analyzer's notification, including those without pending requests.
