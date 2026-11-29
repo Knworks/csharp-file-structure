@@ -196,6 +196,7 @@ test("G3-A: real analyzer validates v1 requests and handles CRLF through shutdow
         { requestId: "unknown", method: "other" },
         { requestId: "edit", method: "planEdit", params: { ...snapshot, filtered: false, operation: { kind: "move", ids: ["a"], direction: "up" } } },
         { requestId: "bad-edit", method: "planEdit", params: { ...snapshot, filtered: true, operation: { kind: "unwrapRegion", ids: ["a", "b"] } } },
+        { requestId: "document-over-limit", method: "analyze", params: { ...snapshot, text: " ".repeat(262_145) } },
         { requestId: "shutdown", method: "shutdown" },
     ].map(request => JSON.stringify({ protocolVersion: 1, ...request }));
     child.stdin.end("{bad json\r\n" + requests.join("\r\n") + "\r\n", "utf8");
@@ -206,13 +207,17 @@ test("G3-A: real analyzer validates v1 requests and handles CRLF through shutdow
         [1, null, "invalid-request"], [1, "early", "handshake-required"], [1, "wrong-protocol", "unsupported-version"],
         [1, "hello", undefined], [1, "bad-version", "invalid-request"], [1, "bad-uri", "invalid-request"],
         [1, null, "invalid-request"], [1, "unknown", "unknown-method"], [1, "edit", undefined],
-        [1, "bad-edit", "invalid-request"], [1, "shutdown", undefined],
+        [1, "bad-edit", "invalid-request"], [1, "document-over-limit", undefined], [1, "shutdown", undefined],
     ]);
     assert.deepEqual(responses[3]?.result, { protocolVersion: 1 });
     assert.deepEqual(responses[8]?.result, {
         uri: snapshot.uri, version: snapshot.version, replacements: [], warnings: [], rejectionReason: "edit-not-implemented",
     });
-    assert.deepEqual(responses[10]?.result, {});
+    assert.deepEqual(responses[10]?.result, {
+        uri: snapshot.uri, version: snapshot.version, status: "error", roots: [],
+        diagnostics: [{ code: "document-limit", range: null }],
+    });
+    assert.deepEqual(responses[11]?.result, {});
     assert.ok(!output.includes("SECRET"));
 });
 

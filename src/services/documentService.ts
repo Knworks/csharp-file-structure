@@ -54,6 +54,8 @@ export class DocumentService {
     private timer?: NodeJS.Timeout;
     private recovery?: NodeJS.Timeout;
     private retrying = false;
+    // An acknowledgement alone does not reset the budget if the replacement fails while idle.
+    private recoveryAttempted = false;
     private visibilityEpoch = 0;
     private blocked = false;
     private currentState: DocumentAnalysisState = { kind: "hidden" };
@@ -91,13 +93,27 @@ export class DocumentService {
     public retry(): void {
         if (this.visible && this.blocked) {
             this.blocked = false;
+            this.recoveryAttempted = false;
             this.refresh();
         }
     }
 
-    /** Recover the current analysis after a transport fault during editing. */
+    /** Handle a fault from the current analyzer connection, including idle exits. */
     public recoverAfterTransportFailure(): void {
-        if (this.visible && !this.blocked && !this.retrying && this.recovery === undefined && this.hasSupportedDocument()) {
+        if (!this.visible || this.blocked || this.recovery !== undefined) {
+            return;
+        }
+
+        // A response already delivered by the failed connection may still be waiting for adoption.
+        this.generation++;
+        this.retrying = false;
+        if (!this.hasSupportedDocument()) {
+            this.recoveryAttempted = false;
+            return;
+        }
+        if (this.recoveryAttempted) {
+            this.blockRecovery();
+        } else {
             this.queueRecovery();
         }
     }
@@ -114,6 +130,7 @@ export class DocumentService {
             clearTimeout(this.recovery);
             this.recovery = undefined;
             this.retrying = false;
+            this.recoveryAttempted = false;
             this.setState({ kind: "hidden" });
         } else if (!this.hasSupportedDocument()) {
             this.setState({ kind: "unsupported" });
@@ -138,6 +155,9 @@ export class DocumentService {
         }
         const visibilityEpoch = this.visibilityEpoch;
         this.retrying = recovering;
+        if (recovering) {
+            this.recoveryAttempted = true;
+        }
         this.setState({ kind: "loading" });
         void this.analyzer.analyze(snapshot).then(result => {
             if (visibilityEpoch !== this.visibilityEpoch) {
@@ -150,12 +170,16 @@ export class DocumentService {
             if (this.visible && generation === this.generation && current?.uri === result.uri
                 && current.version === result.version && sourceLanguage(current) === snapshot.language
                 && result.uri === snapshot.uri && result.version === snapshot.version) {
+                if (!recovering) {
+                    this.recoveryAttempted = false;
+                }
                 this.setState({ kind: "result", result });
-            } else if (recovering && generation !== this.generation) {
+            } else if (recovering && generation !== this.generation && this.recovery === undefined && !this.blocked) {
                 this.refresh();
             }
         }, (error: unknown) => {
-            if (visibilityEpoch !== this.visibilityEpoch || this.blocked || this.recovery !== undefined
+            // Connection faults are handled by the analyzer's notification, including those without pending requests.
+            if (error instanceof AnalyzerFault || visibilityEpoch !== this.visibilityEpoch || this.blocked || this.recovery !== undefined
                 || (error instanceof AnalyzerRequestError && error.code === "superseded")) {
                 return;
             }
@@ -166,15 +190,17 @@ export class DocumentService {
                 this.setState({ kind: "unsupported" });
                 return;
             }
-            if (error instanceof AnalyzerFault && !recovering) {
-                this.queueRecovery();
-            } else if (recovering || generation === this.generation) {
-                this.blocked = true;
-                this.analyzer.discardQueuedAnalysis();
-                clearTimeout(this.timer);
-                this.setState({ kind: "failure", canRetry: true });
+            if (recovering || generation === this.generation) {
+                this.blockRecovery();
             }
         });
+    }
+
+    private blockRecovery(): void {
+        this.blocked = true;
+        this.analyzer.discardQueuedAnalysis();
+        clearTimeout(this.timer);
+        this.setState({ kind: "failure", canRetry: true });
     }
 
     private queueRecovery(): void {

@@ -23,7 +23,7 @@ interface Observation {
     readonly time: number;
 }
 
-function child(t: TestContext, mode: string, observations = false, onEditFault?: () => void): {
+function child(t: TestContext, mode: string, observations = false, onTransportFault?: () => void): {
     client: AnalyzerClient;
     logs: string[];
     read: () => Observation[];
@@ -32,10 +32,10 @@ function child(t: TestContext, mode: string, observations = false, onEditFault?:
     const directory = observations ? mkdtempSync(join(tmpdir(), "analyzer child # ")) : undefined;
     const file = directory === undefined ? undefined : join(directory, "observations.ndjson");
     const args = file === undefined ? [fixture, mode] : [fixture, mode, file];
-    const client = new AnalyzerClient(process.execPath, args, (code, method) => {
+    const client = new AnalyzerClient(process.execPath, args, (code, recoverable) => {
         logs.push(code);
-        if (method === "planEdit") {
-            onEditFault?.();
+        if (recoverable) {
+            onTransportFault?.();
         }
     });
     t.after(async () => {
@@ -69,11 +69,14 @@ function sourceDocument(snapshot: DocumentSnapshot): SourceDocument {
 }
 
 test("G3-A: discard mismatched identity and decode split UTF-8 with CRLF", async t => {
-    const { client, logs } = child(t, "split");
+    let recoveries = 0;
+    const { client, logs } = child(t, "split", false, () => recoveries++);
     assert.deepEqual(await client.analyze(source), {
         uri: source.uri, version: 1, roots: [], diagnostics: [], status: "ok",
     });
+    await client.shutdown();
     assert.deepEqual(logs, []);
+    assert.equal(recoveries, 0);
 });
 
 test("G3-A: keep only one active and the latest queued analysis", async t => {
@@ -127,7 +130,7 @@ for (const [mode, fault] of [
 }
 
 test("G3-A: wait three seconds, recover once at 500 ms with the latest snapshot and allow explicit retry", async t => {
-    const { client, logs, read } = child(t, "recover", true);
+    const { client, logs, read } = child(t, "recover", true, () => service.recoverAfterTransportFailure());
     let document = sourceDocument(source);
     const service = new DocumentService(client, () => document, () => {});
     t.after(() => service.dispose());
@@ -185,18 +188,80 @@ test("G3-A: recover a visible document with analysis after an edit transport fau
     assert.deepEqual(read().map(record => record.method), ["hello", "analyze", "planEdit", "hello", "analyze"]);
 });
 
-test("G3-A: reject oversized outbound requests before launching the analyzer", async t => {
-    const { client, logs } = child(t, "no-response");
-    await assert.rejects(client.analyze({ ...source, text: " ".repeat(2 * 1024 * 1024) }), /request-frame-limit/);
-    await client.shutdown();
+test("G3-A R1: recover once after an idle exit and block after the replacement also exits", async t => {
+    const faults: number[] = [];
+    const { client, logs, read } = child(t, "idle-exit", true, () => {
+        faults.push(Date.now());
+        service.recoverAfterTransportFailure();
+    });
+    const applied: DocumentSnapshot["version"][] = [];
+    let document = sourceDocument(source);
+    const service = new DocumentService(client, () => document, state => {
+        if (state.kind === "result") {
+            applied.push(state.result.version);
+        }
+    });
+    t.after(() => service.dispose());
+    service.setVisible(true);
+    await waitFor(() => applied.includes(1) ? true : undefined);
+    await waitFor(() => faults.length === 1 ? true : undefined);
+    assert.equal(service.state.kind, "loading");
+    document = sourceDocument({ ...source, uri: "untitled:Latest", version: 2 });
+    service.activeEditorChanged();
+    const failure = await waitFor(() => service.state.kind === "failure" ? service.state : undefined);
+    assert.equal(failure.canRetry, true);
+    assert.deepEqual(applied, [1, 2]);
+    assert.deepEqual(logs, ["process-exited", "process-exited"]);
+    await delay(550);
+    const analyses = read().filter(record => record.method === "analyze");
+    assert.deepEqual(analyses.map(record => record.version), [1, 2]);
+    assert.notEqual(analyses[0]!.pid, analyses[1]!.pid);
+    assert.ok(analyses[1]!.time - faults[0]! >= 475);
+    document = sourceDocument({ ...source, version: 3 });
+    service.retry();
+    const adopted = await waitFor(() => service.state.kind === "result" ? service.state : undefined);
+    assert.equal(adopted.result.version, 3);
+    assert.deepEqual(read().filter(record => record.method === "analyze").map(record => record.version), [1, 2, 3]);
+});
+
+test("G3-A R2: publish limit diagnostics and follow the next edit and editor without retry", async t => {
+    const { client, logs, read } = child(t, "queue", true, () => service.recoverAfterTransportFailure());
+    let document = sourceDocument({ ...source, text: " ".repeat(2 * 1024 * 1024) });
+    const service = new DocumentService(client, () => document, () => {});
+    t.after(() => service.dispose());
+    const currentResult = () => waitFor(() => service.state.kind === "result" ? service.state.result : undefined);
+    service.setVisible(true);
+    assert.deepEqual(await currentResult(), {
+        uri: source.uri, version: 1, status: "error", roots: [], diagnostics: [{ code: "document-limit", range: null }],
+    });
+    document = sourceDocument({ ...source, version: 2 });
+    service.documentChanged(document.uri);
+    assert.equal((await currentResult()).version, 2);
+
+    const longUri = "untitled:" + "x".repeat(2 * 1024 * 1024);
+    document = sourceDocument({ ...source, version: 3, uri: longUri });
+    service.activeEditorChanged();
+    const frameLimit = await currentResult();
+    assert.ok(frameLimit.uri === longUri);
+    assert.deepEqual([frameLimit.version, frameLimit.status, frameLimit.roots, frameLimit.diagnostics], [
+        3, "error", [], [{ code: "request-frame-limit", range: null }],
+    ]);
+    document = sourceDocument({ ...source, version: 4, uri: "untitled:Other" });
+    service.activeEditorChanged();
+    const switched = await currentResult();
+    assert.equal(switched.uri, document.uri);
+    assert.equal(switched.version, 4);
+    assert.deepEqual(read().map(record => [record.method, record.version]), [["hello", 0], ["analyze", 2], ["analyze", 4]]);
     assert.deepEqual(logs, []);
 });
 
 test("G3-A: terminate a child that acknowledges shutdown but does not exit", async t => {
-    const { client, logs } = child(t, "shutdown-hangs");
+    let recoveries = 0;
+    const { client, logs } = child(t, "shutdown-hangs", false, () => recoveries++);
     await client.analyze(source);
     const start = performance.now();
     await client.shutdown();
     assert.ok(performance.now() - start >= 950);
     assert.deepEqual(logs, ["shutdown-timeout"]);
+    assert.equal(recoveries, 0);
 });

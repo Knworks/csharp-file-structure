@@ -90,6 +90,13 @@ reader.on("line", (line: string) => {
         case "edit-fault":
             process.stdout.write(method === "planEdit" ? "bad\n" : frame(requestId, result));
             break;
+        case "idle-exit":
+            process.stdout.write(frame(requestId, result), () => {
+                if (version < 3) {
+                    setTimeout(() => process.exit(65), 150);
+                }
+            });
+            break;
         case "queue":
             setTimeout(() => process.stdout.write(frame(requestId, result)), version === 1 ? 650 : 0);
             break;

@@ -6,6 +6,7 @@ import type { AnalysisResult, DocumentSnapshot, EditPlan, EditRequest } from "..
 import { isAnalysisResult, isEditPlan, isObject } from "./analyzerResponse";
 
 const protocolVersion = 1;
+const documentLimit = 262_144;
 const requestLimit = 2 * 1024 * 1024;
 const responseLimit = 8 * 1024 * 1024;
 const requestTimeoutMs = 3_000;
@@ -53,8 +54,14 @@ interface Connection {
 
 interface AnalysisCandidate {
     readonly snapshot: DocumentSnapshot;
+    readonly frame: RequestFrame;
     readonly resolve: (result: AnalysisResult) => void;
     readonly reject: (error: unknown) => void;
+}
+
+interface RequestFrame {
+    readonly id: string;
+    readonly data: string;
 }
 
 /** Constructs the bundled executable path from the extension installation directory. */
@@ -67,7 +74,6 @@ export class AnalyzerClient {
     private readonly decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
     private connection?: Connection;
     private active?: Promise<void>;
-    private activeMethod?: DocumentMethod;
     private candidate?: AnalysisCandidate;
     private stopping = false;
     private shutdownTask?: Promise<void>;
@@ -75,7 +81,7 @@ export class AnalyzerClient {
     public constructor(
         private readonly executable: string,
         private readonly args: readonly string[] = [],
-        private readonly onFault: (code: FaultCode, method: DocumentMethod | undefined) => void = () => {},
+        private readonly onFault: (code: FaultCode, recoverable: boolean) => void = () => {},
     ) {}
 
     /** Run the current analysis or replace the waiting analysis with this snapshot. */
@@ -83,9 +89,16 @@ export class AnalyzerClient {
         if (this.stopping) {
             return Promise.reject(new AnalyzerRequestError("stopped"));
         }
-        this.candidate?.reject(new AnalyzerRequestError("superseded"));
+        this.discardQueuedAnalysis();
+        if (snapshot.text.length > documentLimit) {
+            return Promise.resolve(this.limitResult(snapshot, "document-limit"));
+        }
+        const frame = this.encode("analyze", snapshot);
+        if (Buffer.byteLength(frame.data, "utf8") > requestLimit) {
+            return Promise.resolve(this.limitResult(snapshot, "request-frame-limit"));
+        }
         return new Promise((resolve, reject) => {
-            this.candidate = { snapshot, resolve, reject };
+            this.candidate = { snapshot, frame, resolve, reject };
             this.startCandidate();
         });
     }
@@ -96,8 +109,12 @@ export class AnalyzerClient {
             return Promise.reject(new AnalyzerRequestError(this.stopping ? "stopped" : "busy"));
         }
 
+        const frame = this.encode("planEdit", request);
+        if (Buffer.byteLength(frame.data, "utf8") > requestLimit) {
+            return Promise.reject(new AnalyzerRequestError("request-frame-limit"));
+        }
         return new Promise((resolve, reject) => {
-            this.run("planEdit", request, resolve, reject);
+            this.run("planEdit", request, frame, resolve, reject);
         });
     }
 
@@ -110,6 +127,10 @@ export class AnalyzerClient {
     /** Wait up to one second for the shutdown acknowledgement and process exit. */
     public shutdown(): Promise<void> {
         return this.shutdownTask ??= this.stop();
+    }
+
+    private limitResult(snapshot: DocumentSnapshot, code: "document-limit" | "request-frame-limit"): AnalysisResult {
+        return { uri: snapshot.uri, version: snapshot.version, status: "error", roots: [], diagnostics: [{ code, range: null }] };
     }
 
     private async stop(): Promise<void> {
@@ -145,22 +166,20 @@ export class AnalyzerClient {
             return;
         }
         this.candidate = undefined;
-        this.run("analyze", candidate.snapshot, candidate.resolve, candidate.reject);
+        this.run("analyze", candidate.snapshot, candidate.frame, candidate.resolve, candidate.reject);
     }
 
-    private run<M extends DocumentMethod>(method: M, document: DocumentSnapshot | EditRequest,
+    private run<M extends DocumentMethod>(method: M, document: DocumentSnapshot | EditRequest, frame: RequestFrame,
         resolve: (result: DocumentResults[M]) => void, reject: (error: unknown) => void): void {
-        this.activeMethod = method;
-        const operation = this.execute(method, document).finally(() => {
+        const operation = this.execute(method, document, frame).finally(() => {
             this.active = undefined;
-            this.activeMethod = undefined;
             this.startCandidate();
         });
         this.active = operation.then(resolve, reject);
     }
 
-    private async execute<M extends DocumentMethod>(method: M, document: DocumentSnapshot | EditRequest): Promise<DocumentResults[M]> {
-        const frame = this.encode(method, document);
+    private async execute<M extends DocumentMethod>(method: M, document: DocumentSnapshot | EditRequest,
+        frame: RequestFrame): Promise<DocumentResults[M]> {
         let connection = this.connection;
         if (connection === undefined) {
             connection = this.connect();
@@ -183,7 +202,7 @@ export class AnalyzerClient {
         try {
             child = spawn(this.executable, [...this.args], { shell: false, windowsHide: true, stdio: "pipe" });
         } catch {
-            this.onFault("start-failed", this.activeMethod);
+            this.onFault("start-failed", !this.stopping);
             throw new AnalyzerFault("start-failed");
         }
 
@@ -219,13 +238,10 @@ export class AnalyzerClient {
         return connection;
     }
 
-    private encode(method: Method, params?: DocumentSnapshot | EditRequest): { id: string; data: string } {
+    private encode(method: Method, params?: DocumentSnapshot | EditRequest): RequestFrame {
         const id = randomUUID();
         const data = JSON.stringify({ protocolVersion, requestId: id, method, params });
-        if (Buffer.byteLength(data, "utf8") > requestLimit) {
-            throw new AnalyzerRequestError("request-frame-limit");
-        }
-        return { id, data: data + "\n" };
+        return { id, data };
     }
 
     private request(connection: Connection, method: Method, document?: DocumentSnapshot,
@@ -236,7 +252,7 @@ export class AnalyzerClient {
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => this.fail(connection, "timeout"), requestTimeoutMs);
             connection.pending = { id: frame.id, method, document, timer, resolve, reject };
-            connection.child.stdin.write(frame.data, "utf8", error => {
+            connection.child.stdin.write(frame.data + "\n", "utf8", error => {
                 if (error) {
                     this.fail(connection, "transport-failed");
                 }
@@ -350,6 +366,6 @@ export class AnalyzerClient {
         this.candidate = undefined;
         connection.child.stdin.destroy();
         connection.child.kill();
-        this.onFault(code, this.activeMethod);
+        this.onFault(code, !this.stopping);
     }
 }

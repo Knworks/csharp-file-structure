@@ -20,9 +20,9 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     const provider = new StructureViewProvider(context.extensionUri);
     const output = vscode.window.createOutputChannel("C# File Structure");
     const changed = new vscode.EventEmitter<DocumentAnalysisState>();
-    analyzer = new AnalyzerClient(analyzerExecutable(context.extensionPath), [], (code, method) => {
+    analyzer = new AnalyzerClient(analyzerExecutable(context.extensionPath), [], (code, recoverable) => {
         output.appendLine(code);
-        if (method === "planEdit") {
+        if (recoverable) {
             documents?.recoverAfterTransportFailure();
         }
     });
