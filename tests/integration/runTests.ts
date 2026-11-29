@@ -55,6 +55,7 @@ async function runProfile(executable: string, repositoryRoot: string, restricted
             "extensions.autoCheckUpdates": false,
             "extensions.autoUpdate": false,
             "window.dialogStyle": "custom",
+            "files.simpleDialog.enable": true,
             "security.workspace.trust.startupPrompt": "never",
             "security.workspace.trust.banner": "never",
         }));
@@ -85,6 +86,7 @@ async function runProfile(executable: string, repositoryRoot: string, restricted
                 CSHARP_FILE_STRUCTURE_TEST_RESTRICTED: restricted ? "yes" : "no",
                 CSHARP_FILE_STRUCTURE_DRIVER: join(__dirname, "suite", "index.js"),
                 CSHARP_FILE_STRUCTURE_DRIVER_ERROR: errorFile,
+                CSHARP_FILE_STRUCTURE_TEST_NODE: process.execPath,
             },
             chunk => {
                 if (endpointReported) {
@@ -122,7 +124,7 @@ async function runProfile(executable: string, repositoryRoot: string, restricted
             const evidenceDirectory = join(evidenceRoot, restricted ? "restricted" : "trusted");
             mkdirSync(evidenceDirectory, { recursive: true });
             for (const [from, to] of [["user-data/logs", "profile-logs"], ["suite-result.txt", "suite-result.txt"],
-                ["cdp-port.txt", "cdp-port.txt"]] as const) {
+                ["cdp-port.txt", "cdp-port.txt"], ["export-checks.txt", "export-checks.txt"]] as const) {
                 if (existsSync(join(profileRoot, from))) {
                     cpSync(join(profileRoot, from), join(evidenceDirectory, to), { recursive: true });
                 }

@@ -10,6 +10,7 @@ import * as vscode from "vscode";
 import { showStructureCommandId } from "../../../src/identifiers";
 import type { DocumentSnapshot, EditRequest } from "../../../src/models/analysis";
 import type { HostMessage, ViewMessage } from "../../../src/models/viewProtocol";
+import { verifyExport } from "./exportProbe";
 
 type Receiver = {
     documents: { activeEditorChanged(): void };
@@ -178,6 +179,7 @@ export async function verifyView(probe: ReturnType<typeof observeView>): Promise
             await verifyXamlEditing(page, currentFrame, root, probe);
             await verifyLocalSchema(page, currentFrame, root, probe);
             await verifyClearedEditStatus(page, currentFrame, root);
+            await verifyExport(page, currentFrame, root, probe.replay, probe.messages);
             const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
             assert.equal(settings["csharpFileStructure.autoNavigate"], true);
             assert.equal(vscode.workspace.getConfiguration("csharpFileStructure").inspect("autoNavigate")?.workspaceValue, undefined);

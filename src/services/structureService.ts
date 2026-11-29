@@ -1,6 +1,8 @@
 import type { AnalysisResult, SourceRange, StructureNode } from "../models/analysis";
 import type { SelectionMode, ToolbarAction, TreeKey, ViewRow, ViewState, ViewTarget } from "../models/viewProtocol";
 import type { DocumentAnalysisState } from "./documentService";
+import type { StructureExport } from "./structureExport";
+import type { FilteredNode } from "./structureTree";
 import { displayRows, filterTree, matchTree } from "./structureTree";
 
 export interface ViewDocument {
@@ -48,6 +50,7 @@ export class StructureService {
     private anchor?: string;
     private scroll?: ViewState["scroll"];
     private rows: readonly ViewRow[] = [];
+    private filteredRoots: readonly FilteredNode[] = [];
     private rowsVersion = 0;
     private matchCount = 0;
     private readonly visible = new Map<string, VisibleRow>();
@@ -109,6 +112,15 @@ export class StructureService {
     public accepts(value: Record<string, unknown>): boolean {
         return this.document !== undefined && value.uri === this.document.uri
             && value.version === this.document.version && value.revision === this.revision;
+    }
+
+    /** Captures the same filtered tree used to derive the view, including collapsed rows. */
+    public exportSnapshot(query: unknown): StructureExport | undefined {
+        if (this.document && this.interactive && this.result?.status === "ok"
+            && query === this.query && this.filteredRoots.length) {
+            return { filename: this.document.filename, roots: this.filteredRoots };
+        }
+        return undefined;
     }
 
     public filter(value: string): void {
@@ -294,6 +306,7 @@ export class StructureService {
         const scrollPath = restoring ? [oldScroll?.id] : ancestors(oldScroll?.id);
         const filtered = filterTree(this.result?.roots ?? [], this.query);
         this.matchCount = filtered.count;
+        this.filteredRoots = filtered.roots;
         this.rows = displayRows(filtered.roots, this.expanded, this.query);
         this.rowsVersion++;
         this.order.length = 0;
@@ -386,7 +399,7 @@ export class StructureService {
             moveDown: edit,
             wrapRegion: edit,
             unwrapRegion: edit,
-            export: partial || (this.rows.length ? "出力機能は準備中です" : "出力できる構造がありません"),
+            export: partial || (this.filteredRoots.length ? "" : "出力できる構造がありません"),
         };
         if (edit) {
             return reasons;
