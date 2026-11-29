@@ -1,8 +1,7 @@
 namespace Knworks.CSharpFileStructure.StructureAnalyzer;
 
 /// <summary>
-/// 構造解析プロセスのエントリポイントを提供します。
-/// 標準入出力のプロトコルは後続の実装で追加するため、現時点では何も処理せずに終了します。
+/// 標準入出力で構造解析の要求を処理します。
 /// </summary>
 public static class Program
 {
@@ -11,11 +10,23 @@ public static class Program
     /// <summary>
     /// プロセスを開始します。
     /// </summary>
-    /// <param name="args">コマンドライン引数。</param>
-    /// <returns>正常終了を表す 0。</returns>
-    public static int Main(string[] args)
+    /// <returns>プロセスの終了コード。</returns>
+    public static int Main()
     {
-        return 0;
+        try
+        {
+            return new AnalyzerProtocol().Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
+        }
+        catch (IOException)
+        {
+            Console.Error.WriteLine("transport-failure");
+            return 1;
+        }
+        catch (Exception)
+        {
+            Console.Error.WriteLine("analyzer-failure");
+            return 1;
+        }
     }
 
     #endregion

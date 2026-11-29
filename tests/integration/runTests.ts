@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { downloadAndUnzipVSCode } from "@vscode/test-electron";
@@ -43,10 +43,14 @@ async function main(): Promise<void> {
         if (!existsSync(resultFile)) {
             throw new Error("VS Code exited with 0 but the integration suite did not complete.");
         }
+        if (readFileSync(resultFile, "utf8").toLowerCase() !== repositoryRoot.toLowerCase()) {
+            throw new Error("The completed integration suite used a different checkout.");
+        }
         // VS Code writes its logs below the profile it was given, so this shows the isolated path was used as one argument.
         if (!existsSync(join(userData, "logs"))) {
             throw new Error(`VS Code did not use the isolated profile at ${userData}`);
         }
+        console.log("Integration suite marker, extension checkout and isolated profile logs verified.");
     } finally {
         rmSync(profileRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }

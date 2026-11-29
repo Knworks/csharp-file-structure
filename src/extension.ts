@@ -1,17 +1,60 @@
 import * as vscode from "vscode";
 import { showStructureCommandId, structureViewId } from "./identifiers";
+import { analyzerExecutable, AnalyzerClient } from "./services/analyzerClient";
+import { DocumentService } from "./services/documentService";
+import type { DocumentAnalysisState, SourceDocument } from "./services/documentService";
 import { StructureViewProvider } from "./views/structureViewProvider";
 
-/** Observation points that integration tests use to confirm the Host wiring. */
+let analyzer: AnalyzerClient | undefined;
+let documents: DocumentService | undefined;
+
+/** Host observation points and the document analysis interface for the structure view. */
 export interface ExtensionApi {
     readonly onDidResolveStructureView: vscode.Event<void>;
     readonly hasResolvedStructureView: boolean;
+    readonly documentAnalysis: Pick<DocumentService, "state" | "setVisible" | "retry">;
+    readonly onDidChangeDocumentAnalysis: vscode.Event<DocumentAnalysisState>;
 }
 
 export function activate(context: vscode.ExtensionContext): ExtensionApi {
     const provider = new StructureViewProvider(context.extensionUri);
+    const output = vscode.window.createOutputChannel("C# File Structure");
+    const changed = new vscode.EventEmitter<DocumentAnalysisState>();
+    analyzer = new AnalyzerClient(analyzerExecutable(context.extensionPath), [], (code, recoverable) => {
+        output.appendLine(code);
+        if (recoverable) {
+            documents?.recoverAfterTransportFailure();
+        }
+    });
+    const service = new DocumentService(analyzer, activeSourceDocument, state => changed.fire(state));
+    let diffTabActive = isDiffTabActive();
+    documents = service;
     context.subscriptions.push(
         provider,
+        output,
+        changed,
+        service,
+        vscode.window.onDidChangeActiveTextEditor(() => {
+            diffTabActive = isDiffTabActive();
+            service.activeEditorChanged();
+        }),
+        vscode.window.tabGroups.onDidChangeTabs(() => {
+            const current = isDiffTabActive();
+            if (diffTabActive !== current) {
+                diffTabActive = current;
+                service.activeEditorChanged();
+            }
+        }),
+        vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
+            if (contentChanges.length > 0) {
+                service.documentChanged(document.uri.toString());
+            }
+        }),
+        vscode.workspace.onDidOpenTextDocument(document => {
+            if (vscode.window.activeTextEditor?.document === document) {
+                service.activeEditorChanged();
+            }
+        }),
         vscode.window.registerWebviewViewProvider(structureViewId, provider),
         vscode.commands.registerCommand(showStructureCommandId, async () => {
             await vscode.commands.executeCommand(`${structureViewId}.focus`);
@@ -23,8 +66,35 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
         get hasResolvedStructureView(): boolean {
             return provider.hasResolvedView;
         },
+        documentAnalysis: service,
+        onDidChangeDocumentAnalysis: changed.event,
     };
 }
 
-export function deactivate(): void {
+export async function deactivate(): Promise<void> {
+    documents?.dispose();
+    await analyzer?.shutdown();
+    documents = undefined;
+    analyzer = undefined;
+}
+
+function activeSourceDocument(): SourceDocument | undefined {
+    const document = vscode.window.activeTextEditor?.document;
+    if (document === undefined || vscode.env.remoteName !== undefined || isDiffTabActive()) {
+        return undefined;
+    }
+    return {
+        scheme: document.uri.scheme,
+        path: document.uri.path,
+        uri: document.uri.toString(),
+        version: document.version,
+        languageId: document.languageId,
+        eol: document.eol === vscode.EndOfLine.CRLF ? "crlf" : "lf",
+        getText: () => document.getText(),
+    };
+}
+
+function isDiffTabActive(): boolean {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    return input instanceof vscode.TabInputTextDiff || input instanceof vscode.TabInputNotebookDiff;
 }
