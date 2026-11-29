@@ -63,9 +63,20 @@ export function isAnalysisResult(value: unknown, length: number): value is Analy
     return validChildren(value.roots, 1);
 }
 
-export function isEditPlan(value: unknown): value is EditPlan {
-    return isObject(value) && typeof value.uri === "string" && typeof value.version === "number"
-        && Array.isArray(value.replacements) && value.replacements.length === 0
-        && Array.isArray(value.warnings) && value.warnings.length === 0
-        && value.rejectionReason === "edit-not-implemented";
+const rejectionCode = /^(?:filtered|non-region-directive|crossing-region|invalid-source|invalid-selection|different-parent|non-contiguous|root|boundary|implicit-enum-value|initializer-order|unsupported-csharp-unit|xml-space|mixed-content|xml-sibling-trivia|xaml-resource-order|ambiguous-edit-range|csharp-required|invalid-region-name|unsupported-region-selection|invalid-unwrap-selection|unchanged|reparse-mismatch|xsd-invalid)$/;
+const warningCode = /^(?:csharp-order|xaml-order|xml-order|xsd-not-evaluated|xsd-valid)$/;
+
+export function isEditPlan(value: unknown, length: number): value is EditPlan {
+    if (!isObject(value) || typeof value.uri !== "string" || !Number.isSafeInteger(value.version)
+        || !Array.isArray(value.replacements) || !Array.isArray(value.warnings)) {
+        return false;
+    }
+    if (typeof value.rejectionReason === "string") {
+        return rejectionCode.test(value.rejectionReason) && value.replacements.length === 0 && value.warnings.length === 0;
+    }
+    const [replacement] = value.replacements;
+    return value.rejectionReason === null && value.replacements.length === 1
+        && isObject(replacement) && isRange(replacement.range, length) && replacement.range.start < replacement.range.end
+        && typeof replacement.text === "string" && replacement.text.length <= 262_144
+        && value.warnings.length <= 2 && value.warnings.every(code => typeof code === "string" && warningCode.test(code));
 }

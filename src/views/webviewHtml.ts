@@ -70,6 +70,7 @@ export function renderWebviewHtml(options: WebviewHtmlOptions): string {
         <div id="search-notice" hidden>検索中はソースを編集できません</div>
         <div id="status" role="status" aria-atomic="true">
             <div id="document-status" hidden><span id="status-icon" aria-hidden="true" hidden></span><span id="message"></span></div>
+            <div id="edit-status" hidden></div>
             <div id="match-count" hidden></div>
         </div>
         <button id="retry" type="button" hidden>再解析</button>

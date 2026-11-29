@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { downloadAndUnzipVSCode } from "@vscode/test-electron";
@@ -9,24 +10,58 @@ const minimumSupportedVsCode = "1.148.0";
 async function main(): Promise<void> {
     // Tests run from out/tests/integration, so the repository root is three levels up.
     const repositoryRoot = resolve(__dirname, "..", "..", "..");
+    // VS Code cannot start from an install path containing "%", so the cache can be moved elsewhere.
+    const executable = await downloadAndUnzipVSCode({
+        version: minimumSupportedVsCode,
+        cachePath: process.env.CSHARP_FILE_STRUCTURE_VSCODE_CACHE,
+    });
+    await runProfile(executable, repositoryRoot, false);
+    await runProfile(executable, repositoryRoot, true);
+}
+
+async function runProfile(executable: string, repositoryRoot: string, restricted: boolean): Promise<void> {
     const profileRoot = mkdtempSync(join(tmpdir(), "csharp-file-structure-it-"));
     try {
         const userData = join(profileRoot, "user-data");
+        const workspace = join(profileRoot, "workspace");
+        const driver = join(profileRoot, "driver");
+        mkdirSync(workspace);
+        mkdirSync(driver);
+        // The extension test host refuses real modal dialogs. A separate development extension
+        // drives the same suite in a regular extension host and leaves the product untouched.
+        writeFileSync(join(driver, "package.json"), JSON.stringify({
+            name: "cfs-integration-driver", publisher: "knworks-test", version: "0.0.1", private: true,
+            engines: { vscode: minimumSupportedVsCode }, main: "./driver.js", activationEvents: ["onStartupFinished"],
+            capabilities: { untrustedWorkspaces: { supported: true } },
+        }));
+        writeFileSync(join(driver, "driver.js"), `
+            const vscode = require("vscode");
+            exports.activate = async () => {
+                try {
+                    await require(process.env.CSHARP_FILE_STRUCTURE_DRIVER).run();
+                } catch (error) {
+                    require("node:fs").writeFileSync(process.env.CSHARP_FILE_STRUCTURE_DRIVER_ERROR,
+                        error instanceof Error ? error.stack ?? error.message : String(error));
+                    console.error(error);
+                } finally {
+                    await vscode.commands.executeCommand("workbench.action.quit");
+                }
+            };
+        `);
         mkdirSync(join(userData, "User"), { recursive: true });
         writeFileSync(join(userData, "User", "settings.json"), JSON.stringify({
             "telemetry.telemetryLevel": "off",
             "update.mode": "none",
             "extensions.autoCheckUpdates": false,
             "extensions.autoUpdate": false,
+            "window.dialogStyle": "custom",
+            "security.workspace.trust.startupPrompt": "never",
+            "security.workspace.trust.banner": "never",
         }));
 
-        // VS Code cannot start from an install path containing "%", so the cache can be moved elsewhere.
-        const executable = await downloadAndUnzipVSCode({
-            version: minimumSupportedVsCode,
-            cachePath: process.env.CSHARP_FILE_STRUCTURE_VSCODE_CACHE,
-        });
         const resultFile = join(profileRoot, "suite-result.txt");
         const portFile = join(profileRoot, "cdp-port.txt");
+        const errorFile = join(profileRoot, "suite-error.txt");
         let startupOutput = "";
         let endpointReported = false;
         await runWithoutShell(
@@ -36,7 +71,10 @@ async function main(): Promise<void> {
                 extensionTestsPath: join(__dirname, "suite", "index"),
                 userDataDir: userData,
                 extensionsDir: join(profileRoot, "extensions"),
-            }), "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0"],
+            }).filter(argument => !argument.startsWith("--extensionTestsPath=")
+                && (!restricted || argument !== "--disable-workspace-trust")),
+            `--shared-data-dir=${join(profileRoot, "shared-data")}`, "--use-inmemory-secretstorage",
+            `--extensionDevelopmentPath=${driver}`, "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", workspace],
             {
                 ...process.env,
                 CSHARP_FILE_STRUCTURE_EXPECTED_ROOT: repositoryRoot,
@@ -44,6 +82,9 @@ async function main(): Promise<void> {
                 CSHARP_FILE_STRUCTURE_CDP_PORT_FILE: portFile,
                 CSHARP_FILE_STRUCTURE_PROFILE_ROOT: profileRoot,
                 CSHARP_FILE_STRUCTURE_TEST_SETTINGS: join(userData, "User", "settings.json"),
+                CSHARP_FILE_STRUCTURE_TEST_RESTRICTED: restricted ? "yes" : "no",
+                CSHARP_FILE_STRUCTURE_DRIVER: join(__dirname, "suite", "index.js"),
+                CSHARP_FILE_STRUCTURE_DRIVER_ERROR: errorFile,
             },
             chunk => {
                 if (endpointReported) {
@@ -57,6 +98,9 @@ async function main(): Promise<void> {
                 }
             },
         );
+        if (existsSync(errorFile)) {
+            throw new Error(readFileSync(errorFile, "utf8"));
+        }
         if (!existsSync(resultFile)) {
             throw new Error("VS Code exited with 0 but the integration suite did not complete.");
         }
@@ -70,10 +114,37 @@ async function main(): Promise<void> {
         if (!endpointReported) {
             throw new Error("The integration run never established a loopback CDP endpoint.");
         }
-        console.log(`Integration suite marker, extension checkout and isolated profile logs verified (${profileRoot}).`);
+        await assertCdpClosed(Number(readFileSync(portFile, "utf8")));
+        console.log(`Integration suite marker, extension checkout, isolated profile logs and CDP shutdown verified (${profileRoot}, ${restricted ? "restricted" : "trusted"}).`);
     } finally {
+        const evidenceRoot = process.env.CSHARP_FILE_STRUCTURE_TEST_EVIDENCE;
+        if (evidenceRoot) {
+            const evidenceDirectory = join(evidenceRoot, restricted ? "restricted" : "trusted");
+            mkdirSync(evidenceDirectory, { recursive: true });
+            for (const [from, to] of [["user-data/logs", "profile-logs"], ["suite-result.txt", "suite-result.txt"],
+                ["cdp-port.txt", "cdp-port.txt"]] as const) {
+                if (existsSync(join(profileRoot, from))) {
+                    cpSync(join(profileRoot, from), join(evidenceDirectory, to), { recursive: true });
+                }
+            }
+        }
         rmSync(profileRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
+}
+
+function assertCdpClosed(port: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+        const socket = connect({ host: "127.0.0.1", port, timeout: 3_000 });
+        socket.once("connect", () => {
+            socket.destroy();
+            reject(new Error("The integration CDP endpoint still accepts connections after exit."));
+        });
+        socket.once("timeout", () => {
+            socket.destroy();
+            reject(new Error("Unable to verify that the integration CDP endpoint closed."));
+        });
+        socket.once("error", (error: NodeJS.ErrnoException) => error.code === "ECONNREFUSED" ? resolve() : reject(error));
+    });
 }
 
 main().catch((error: unknown) => {
