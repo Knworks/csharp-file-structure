@@ -36,26 +36,6 @@ const editReasons: Readonly<Record<string, string>> = {
     "unchanged": "編集後の本文が現在の本文と同じです",
 };
 
-async function isFileReadonly(document: vscode.TextDocument): Promise<boolean> {
-    if (document.uri.scheme !== "file") {
-        return false;
-    }
-    const stat = await vscode.workspace.fs.stat(document.uri);
-    if ((stat.permissions ?? 0) & vscode.FilePermission.Readonly) {
-        return true;
-    }
-    try {
-        await access(document.uri.fsPath, constants.W_OK);
-        return false;
-    } catch (error) {
-        if (error instanceof Error && "code" in error
-            && (error.code === "EACCES" || error.code === "EPERM" || error.code === "EROFS")) {
-            return true;
-        }
-        throw error;
-    }
-}
-
 /** Uses VS Code's own glob syntax to evaluate the effective per-resource settings. */
 function isConfiguredReadonly(document: vscode.TextDocument): boolean {
     if (document.uri.scheme !== "file") {
@@ -92,6 +72,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
     private updatingSetting = false;
     private checkedDocument?: vscode.TextDocument;
     private readonlyFile = false;
+    private readonlyCheck = 0;
     private readonly editing = new Set<string>();
     private readonly editingXml = new Set<string>();
     private editEpoch = 0;
@@ -137,19 +118,52 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
 
     public updateAnalysis(state: DocumentAnalysisState): void {
         const document = vscode.window.activeTextEditor?.document;
+        const view = this.view;
         if (this.checkedDocument !== document || state.kind === "hidden") {
             this.statusUri = undefined;
             this.checkedDocument = state.kind === "hidden" ? undefined : document;
             this.readonlyFile = false;
-            if (document?.uri.scheme === "file" && this.view?.visible) {
-                void isFileReadonly(document).then(readonly => {
-                    if (this.checkedDocument === document && readonly) {
-                        this.readonlyFile = true;
-                        this.updateAnalysis(this.documents.state);
-                    }
-                }, () => undefined);
-            }
         }
+
+        const check = ++this.readonlyCheck;
+        this.publishAnalysis(document, state);
+        if (state.kind !== "result" || document?.uri.scheme !== "file" || !view?.visible
+            || state.result.uri !== document.uri.toString() || state.result.version !== document.version) {
+            return;
+        }
+
+        const version = document.version;
+        void this.checkFileReadonly(document).then(readonly => {
+            if (check === this.readonlyCheck && this.view === view && view.visible
+                && vscode.window.activeTextEditor?.document === document && document.version === version
+                && this.readonlyFile !== readonly) {
+                this.readonlyFile = readonly;
+                this.publishAnalysis(document, state);
+            }
+        }, () => undefined);
+    }
+
+    private async checkFileReadonly(document: vscode.TextDocument): Promise<boolean> {
+        if (document.uri.scheme !== "file") {
+            return false;
+        }
+        const stat = await vscode.workspace.fs.stat(document.uri);
+        if ((stat.permissions ?? 0) & vscode.FilePermission.Readonly) {
+            return true;
+        }
+        try {
+            await access(document.uri.fsPath, constants.W_OK);
+            return false;
+        } catch (error) {
+            if (error instanceof Error && "code" in error
+                && (error.code === "EACCES" || error.code === "EPERM" || error.code === "EROFS")) {
+                return true;
+            }
+            throw error;
+        }
+    }
+
+    private publishAnalysis(document: vscode.TextDocument | undefined, state: DocumentAnalysisState): void {
         this.structure.update(document && {
             identity: this.identityOf(document),
             uri: document.uri.toString(), version: document.version,
@@ -191,7 +205,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
                 }
             }
             const message: HostMessage = { type, state: { ...state, reasons }, finishedEdit,
-                editStatus: this.statusUri === uri ? this.editStatus : "" };
+                editStatus: uri !== undefined && this.statusUri === uri ? this.editStatus : "" };
             void this.view.webview.postMessage(message);
         }
     }
@@ -362,7 +376,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
         status(moving ? "移動できるか確認中…" : "Regionを確認中…");
         this.publish();
         try {
-            if (await isFileReadonly(document)) {
+            if (await this.checkFileReadonly(document)) {
                 status(readonlyEdit);
                 if (this.checkedDocument === document) {
                     this.readonlyFile = true;
@@ -427,7 +441,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             }
 
             const [latestSchema, readonly] = await Promise.all([
-                xml ? readLocalXmlSchema(document.uri) : undefined, isFileReadonly(document),
+                xml ? readLocalXmlSchema(document.uri) : undefined, this.checkFileReadonly(document),
             ]);
             if (!current() || !sameSchema(schema, latestSchema)) {
                 discard();

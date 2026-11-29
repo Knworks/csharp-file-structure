@@ -9,11 +9,13 @@ import type { Frame, Page } from "playwright-core";
 import * as vscode from "vscode";
 import { showStructureCommandId } from "../../../src/identifiers";
 import type { DocumentSnapshot, EditRequest } from "../../../src/models/analysis";
-import type { ViewMessage } from "../../../src/models/viewProtocol";
+import type { HostMessage, ViewMessage } from "../../../src/models/viewProtocol";
 
 type Receiver = {
+    documents: { activeEditorChanged(): void };
     receive(value: unknown): void;
     applyReplacement(editor: vscode.TextEditor, range: vscode.Range, text: string): Thenable<boolean>;
+    checkFileReadonly(document: vscode.TextDocument): Promise<boolean>;
 };
 
 /** Observes the real receiver and can delay delivery of a real analyzer result. */
@@ -31,6 +33,7 @@ export function observeView(root: string) {
     const receiver = StructureViewProvider.prototype as unknown as Receiver;
     const receive = receiver.receive;
     const applyReplacement = receiver.applyReplacement;
+    const checkFileReadonly = receiver.checkFileReadonly;
     const analyze = AnalyzerClient.prototype.analyze;
     const planEdit = AnalyzerClient.prototype.planEdit;
     const messages: ViewMessage[] = [];
@@ -42,6 +45,7 @@ export function observeView(root: string) {
     let heldDelivered = false;
     let afterApply: (() => Promise<void>) | undefined;
     let applications = 0;
+    let heldPermission: { uri: string; ready?: boolean; release?: () => void } | undefined;
 
     receiver.receive = function (value: ViewMessage): void {
         instance = this;
@@ -69,9 +73,33 @@ export function observeView(root: string) {
         await after?.();
         return applied;
     };
+    receiver.checkFileReadonly = async function (document) {
+        const held = heldPermission?.uri === document.uri.toString() && !heldPermission.release ? heldPermission : undefined;
+        const readonly = await checkFileReadonly.call(this, document);
+        if (held) {
+            await new Promise<void>(resolve => {
+                held.ready = readonly;
+                held.release = resolve;
+            });
+        }
+        return readonly;
+    };
     return {
         messages, requests, edits,
         get applications() { return applications; },
+        reanalyze() {
+            assert.ok(instance);
+            instance.documents.activeEditorChanged();
+        },
+        holdPermission(uri: vscode.Uri) { heldPermission = { uri: uri.toString() }; },
+        async waitPermission() {
+            await until(() => heldPermission?.release, "the held filesystem permission result");
+            return heldPermission?.ready;
+        },
+        releasePermission() {
+            heldPermission?.release?.();
+            heldPermission = undefined;
+        },
         competeAfterApply(action: () => Promise<void>) { afterApply = action; },
         hold(version: number) { holdVersion = version; },
         waitHeld: () => until(() => releaseResponse, "the old analyzer response"),
@@ -88,6 +116,8 @@ export function observeView(root: string) {
             releaseResponse?.();
             receiver.receive = receive;
             receiver.applyReplacement = applyReplacement;
+            heldPermission?.release?.();
+            receiver.checkFileReadonly = checkFileReadonly;
             AnalyzerClient.prototype.analyze = analyze;
             AnalyzerClient.prototype.planEdit = planEdit;
         },
@@ -147,6 +177,7 @@ export async function verifyView(probe: ReturnType<typeof observeView>): Promise
             await verifyEditing(page, currentFrame, root, probe);
             await verifyXamlEditing(page, currentFrame, root, probe);
             await verifyLocalSchema(page, currentFrame, root, probe);
+            await verifyClearedEditStatus(page, currentFrame, root);
             const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
             assert.equal(settings["csharpFileStructure.autoNavigate"], true);
             assert.equal(vscode.workspace.getConfiguration("csharpFileStructure").inspect("autoNavigate")?.workspaceValue, undefined);
@@ -336,21 +367,7 @@ async function verifyEditing(page: Page, frame: Frame, root: string, probe: Retu
         await until(() => document.getText() === wrapped, "wrap redo");
         await vscode.commands.executeCommand("undo");
 
-        const file = join(root, "FilePermission.cs");
-        await writeFile(file, original);
-        await chmod(file, 0o444);
-        try {
-            const locked = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
-            await expectDocument(frame, "FilePermission.cs");
-            await first.click();
-            await expectAttribute(down, "title", "下へ移動 — 読み取り専用の文書です");
-            const requests = probe.edits.length;
-            await down.press("Enter");
-            assert.equal(probe.edits.length, requests);
-            assert.equal(locked.document.getText(), original);
-        } finally {
-            await chmod(file, 0o666);
-        }
+        await verifyFilePermissionRecovery(page, frame, root, probe);
 
         await vscode.window.showTextDocument(document);
         await vscode.commands.executeCommand("workbench.action.files.setActiveEditorReadonlyInSession");
@@ -367,6 +384,135 @@ async function verifyEditing(page: Page, frame: Frame, root: string, probe: Retu
     } finally {
         observer.dispose();
     }
+}
+
+async function verifyFilePermissionRecovery(page: Page, frame: Frame, root: string, probe: ReturnType<typeof observeView>): Promise<void> {
+    const original = "class FilePermission {\n    void First() {}\n    void Second() {}\n    #region Group\n    void Third() {}\n    #endregion\n}";
+    const filename = "FilePermission.cs";
+    const file = join(root, filename);
+    const first = item(frame, "Method First() void");
+    const group = item(frame, "Region #region Group");
+    const down = frame.getByRole("button", { name: "下へ移動" });
+    const wrap = frame.getByRole("button", { name: "Regionで囲む" });
+    const unwrap = frame.getByRole("button", { name: "Region解除" });
+    await writeFile(file, original);
+    await chmod(file, 0o444);
+    try {
+        const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+        const document = editor.document;
+        const version = document.version;
+        await expectDocument(frame, filename);
+        await first.click();
+        await expectAttribute(down, "title", "下へ移動 — 読み取り専用の文書です");
+        await expectAttribute(wrap, "title", "Regionで囲む — 読み取り専用の文書です");
+        const requests = probe.edits.length;
+        const applications = probe.applications;
+        await down.press("Enter");
+        await wrap.press("Enter");
+        await group.click();
+        await expectAttribute(group, "aria-selected", "true");
+        await expectAttribute(unwrap, "title", "Region解除 — 読み取り専用の文書です");
+        await unwrap.press("Enter");
+        assert.deepEqual([probe.edits.length, probe.applications, document.getText(), document.version],
+            [requests, applications, original, version]);
+
+        await chmod(file, 0o666);
+        probe.reanalyze();
+        await expectAttribute(unwrap, "aria-disabled", "false");
+        await first.click();
+        await expectAttribute(first, "aria-selected", "true");
+        await expectAttribute(down, "aria-disabled", "false");
+        await expectAttribute(wrap, "aria-disabled", "false");
+        assert.equal(vscode.window.activeTextEditor, editor);
+        await down.press("Enter");
+        await page.locator(".monaco-dialog-box").getByRole("button", { name: "移動する" }).waitFor();
+        assert.equal(probe.edits.length, requests + 1);
+        await page.keyboard.press("Escape");
+        await expectAttribute(down, "aria-disabled", "false");
+        await expectFocused(down);
+        await wrap.press("Enter");
+        const input = page.locator(".quick-input-widget input");
+        await input.waitFor();
+        await input.press("Escape");
+        await expectAttribute(wrap, "aria-disabled", "false");
+        assert.deepEqual([probe.applications, document.getText(), document.version], [applications, original, version]);
+
+        await chmod(file, 0o444);
+        probe.holdPermission(document.uri);
+        probe.reanalyze();
+        assert.equal(await probe.waitPermission(), true);
+        const other = await showFile(root, "WritableAfterSwitch.cs", original);
+        await expectDocument(frame, "WritableAfterSwitch.cs");
+        await first.click();
+        await expectAttribute(first, "aria-selected", "true");
+        await expectAttribute(down, "aria-disabled", "false");
+        probe.releasePermission();
+        await down.press("Enter");
+        await page.locator(".monaco-dialog-box").getByRole("button", { name: "移動する" }).waitFor();
+        assert.equal(probe.edits.at(-1)?.uri, other.document.uri.toString());
+        await page.keyboard.press("Escape");
+        await expectAttribute(down, "aria-disabled", "false");
+        assert.deepEqual([probe.applications, other.document.getText()], [applications, original]);
+        console.log("G3-D R1: same-view chmod recovery and stale permission result isolation verified with real files.");
+    } finally {
+        probe.releasePermission();
+        await chmod(file, 0o666);
+    }
+}
+
+async function verifyClearedEditStatus(page: Page, frame: Frame, root: string): Promise<void> {
+    // Clear the earlier fixtures only in the isolated VS Code window.
+    const tabs = vscode.window.tabGroups.all.flatMap(group => group.tabs);
+    for (const tab of tabs) {
+        if (tab.isDirty && tab.input instanceof vscode.TabInputText) {
+            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(tab.input.uri));
+            await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+        } else {
+            await vscode.window.tabGroups.close(tab);
+        }
+    }
+    assert.equal(vscode.window.activeTextEditor, undefined);
+    const body = frame.locator("body");
+    await body.evaluate(node => {
+        node.setAttribute("data-empty-edit-status", "unobserved");
+        window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
+            if (event.data?.state?.target === null) {
+                node.setAttribute("data-empty-edit-status", event.data.editStatus ?? "");
+            }
+        });
+    });
+    const source = "class Notice {\n    void First() {}\n    void Second() {}\n}";
+    const down = frame.getByRole("button", { name: "下へ移動" });
+    const status = frame.locator("#edit-status");
+    for (const failure of [false, true]) {
+        const filename = failure ? "FailedEdit.cs" : "RejectedEdit.cs";
+        const editor = await showFile(root, filename, failure ? source : "#pragma warning disable\n" + source);
+        await expectDocument(frame, filename);
+        if (failure) {
+            await vscode.commands.executeCommand("workbench.action.files.setActiveEditorReadonlyInSession");
+        }
+        await item(frame, "Method First() void").click();
+        await expectAttribute(down, "aria-disabled", "false");
+        await down.press("Enter");
+        if (failure) {
+            await confirmMove(page);
+        }
+        const expected = failure ? "構造を更新します" : "プリプロセッサ";
+        await until(async () => (await status.textContent())?.includes(expected), "the visible edit result");
+        await body.evaluate(node => node.setAttribute("data-empty-edit-status", "unobserved"));
+        assert.equal(editor.document.isDirty, false);
+        await vscode.window.tabGroups.close(vscode.window.tabGroups.activeTabGroup.activeTab!);
+        await expectDocument(frame, "");
+        await expectAttribute(body, "data-empty-edit-status", "");
+        assert.equal(await status.textContent(), "");
+        assert.equal(await status.isHidden(), true);
+        await showFile(root, failure ? "AfterFailure.cs" : "AfterRejection.cs", source);
+        await item(frame, "Method First() void").waitFor();
+        assert.equal(await status.textContent(), "");
+        await vscode.window.tabGroups.close(vscode.window.tabGroups.activeTabGroup.activeTab!);
+        await expectDocument(frame, "");
+    }
+    console.log("G3-D R2: target:null Host messages and Webview cleared after refusal and apply failure.");
 }
 
 async function confirmMove(page: Page): Promise<void> {
