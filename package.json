@@ -1,0 +1,77 @@
+{
+  "name": "csharp-file-structure",
+  "displayName": "C# File Structure",
+  "description": "Shows and reorganizes the structure of the active C#, XAML, or XML file.",
+  "version": "0.0.1",
+  "publisher": "knworks",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Knworks/csharp-file-structure.git"
+  },
+  "engines": {
+    "vscode": "^1.148.0"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "24.22.3",
+      "onFail": "error"
+    },
+    "packageManager": {
+      "name": "npm",
+      "version": "11.19.1",
+      "onFail": "error"
+    }
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./dist/host/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "csharpFileStructure",
+          "title": "C# File Structure",
+          "icon": "resources/activitybar.svg"
+        }
+      ]
+    },
+    "views": {
+      "csharpFileStructure": [
+        {
+          "type": "webview",
+          "id": "csharpFileStructure.structureView",
+          "name": "C# File Structure"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "csharpFileStructure.showStructure",
+        "title": "Show Structure",
+        "category": "C# File Structure"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "npm run build:host && npm run build:webview && npm run build:analyzer && node scripts/verify-build.mjs",
+    "build:host": "tsc --project tsconfig.host.json",
+    "build:webview": "tsc --project tsconfig.webview.json",
+    "build:analyzer": "dotnet restore analyzer/StructureAnalyzer/StructureAnalyzer.csproj --locked-mode && dotnet build analyzer/StructureAnalyzer/StructureAnalyzer.csproj --configuration Release --no-restore --output bin/analyzer",
+    "build:tests": "tsc --project tsconfig.test.json",
+    "test": "npm run build:tests && node --test \"out/tests/unit/**/*.test.js\"",
+    "test:integration": "npm run build:host && npm run build:webview && npm run build:tests && node out/tests/integration/runTests.js"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "@types/vscode": "1.146.0",
+    "@vscode/test-electron": "2.5.2",
+    "typescript": "5.9.3"
+  }
+}
