@@ -12,10 +12,15 @@ The extension is currently in the design phase. Installation instructions will b
 
 ## 🛠️ Development
 
-Use Node.js 24.22.3, npm 11.19.1, and .NET SDK 10.0.404 (pinned by `package.json` and `global.json`). `npm test` and `npm run test:integration` also run their own TypeScript builds.
+Use VS Code Desktop 1.148.0 or later, Node.js 24.22.3, npm 11.19.1, and .NET SDK 10.0.404. The Node.js, npm, and .NET SDK versions are pinned by `package.json` and `global.json`.
+
+1. Open the repository root in VS Code and run `npm ci` from that folder.
+2. Press `F5` to run `npm run build`. When the build succeeds, VS Code opens a separate Extension Development Host window.
+3. In that window, open a C#, XAML, or XML file and run **C# File Structure: Show Structure** from the Command Palette.
+
+You can also build and test from the terminal. `npm test` and `npm run test:integration` run their own TypeScript builds.
 
 ```sh
-npm ci
 npm run build
 npm test
 npm run test:integration
