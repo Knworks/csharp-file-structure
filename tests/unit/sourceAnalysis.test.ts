@@ -6,6 +6,8 @@ import { test } from "node:test";
 import type { DocumentSnapshot, EditRequest, StructureNode } from "../../src/models/analysis";
 import { analyzerExecutable, AnalyzerClient } from "../../src/services/analyzerClient";
 import { captureSnapshot } from "../../src/services/documentService";
+import { serializeStructure } from "../../src/services/structureExport";
+import { filterTree } from "../../src/services/structureTree";
 
 const executable = analyzerExecutable(resolve(__dirname, "..", "..", ".."));
 const source = (text: string, language: DocumentSnapshot["language"] = "csharp"): DocumentSnapshot => ({
@@ -15,6 +17,30 @@ const source = (text: string, language: DocumentSnapshot["language"] = "csharp")
 function flatten(nodes: readonly StructureNode[]): StructureNode[] {
     return nodes.flatMap(node => [node, ...flatten(node.children)]);
 }
+
+test("G3-E R1: actual Roslyn types and signatures retain syntax without embedded comments in all formats", async t => {
+    const client = new AnalyzerClient(executable);
+    t.after(() => client.shutdown());
+    const analyzed = await client.analyze(source([
+        "class Demo {",
+        "    List</* return-comment */(int Left, T? Right)[]> Transform<T, /* generic-comment */U>(",
+        "        ref Dictionary<string, // parameter-comment",
+        "            U?[]> values) => throw null;",
+        "}",
+    ].join("\n")));
+    assert.equal(analyzed.status, "ok");
+    const data = { filename: "Demo.cs", roots: filterTree(analyzed.roots, "Transform").roots };
+    const expected = {
+        TEXT: "MethodDeclaration Transform (Transform<T, U>(ref Dictionary<string, U? []> values)) : List<(int Left, T? Right)[]>",
+        XML: '<node kind="MethodDeclaration" name="Transform" signature="Transform&lt;T, U&gt;(ref Dictionary&lt;string, U? []&gt; values)" type="List&lt;(int Left, T? Right)[]&gt;" />',
+        HTML: "<li>MethodDeclaration Transform (Transform&lt;T, U&gt;(ref Dictionary&lt;string, U? []&gt; values)) : List&lt;(int Left, T? Right)[]&gt;</li>",
+    } as const;
+    for (const format of ["TEXT", "XML", "HTML"] as const) {
+        const output = serializeStructure(data, format);
+        assert.ok(output.includes(expected[format]), output);
+        assert.doesNotMatch(output, /return-comment|generic-comment|parameter-comment/);
+    }
+});
 
 function select(text: string, node: StructureNode): string {
     return text.slice(node.selectionRange.start, node.selectionRange.end);

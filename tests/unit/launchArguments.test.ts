@@ -57,4 +57,11 @@ describe("runWithoutShell", () => {
     it("rejects when the process exits with a non-zero code", async () => {
         await assert.rejects(runWithoutShell(process.execPath, ["-e", "process.exit(3)"], process.env), /code 3/);
     });
+
+    it("observes each child output stream so the test launcher can find the CDP endpoint", async () => {
+        const output = { stdout: "", stderr: "" };
+        await runWithoutShell(process.execPath, ["-e", "process.stdout.write('out'); process.stderr.write('err')"],
+            process.env, (chunk, stream) => { output[stream] += chunk; });
+        assert.deepEqual(output, { stdout: "out", stderr: "err" });
+    });
 });

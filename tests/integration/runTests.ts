@@ -8,6 +8,25 @@ import { buildLaunchArguments, runWithoutShell } from "./launchArguments";
 const minimumSupportedVsCode = "1.148.0";
 
 async function main(): Promise<void> {
+    const args = process.argv.slice(2);
+    const withoutClipboard = args.length === 1 && args[0] === "--without-clipboard";
+    if (args.length && !withoutClipboard) {
+        throw new Error("Usage: npm run test:integration [-- --without-clipboard]");
+    }
+    if (!withoutClipboard && process.platform !== "linux") {
+        throw new Error("Clipboard isolation unavailable: the full suite requires Linux with xvfb-run, Xvfb and xauth. "
+            + "Stopped before starting VS Code. Use --without-clipboard for a partial regression run.");
+    }
+    if (withoutClipboard) {
+        console.log("Partial regression run: real clipboard checks are disabled before launching VS Code.");
+    } else {
+        // Fail before downloading or starting VS Code if a fresh, authenticated X display cannot start.
+        try {
+            await runWithoutShell("xvfb-run", ["--auto-servernum", "true"], process.env);
+        } catch (error) {
+            throw new Error("Clipboard isolation unavailable: could not start a private Xvfb display. Stopped before starting VS Code.", { cause: error });
+        }
+    }
     // Tests run from out/tests/integration, so the repository root is three levels up.
     const repositoryRoot = resolve(__dirname, "..", "..", "..");
     // VS Code cannot start from an install path containing "%", so the cache can be moved elsewhere.
@@ -15,11 +34,11 @@ async function main(): Promise<void> {
         version: minimumSupportedVsCode,
         cachePath: process.env.CSHARP_FILE_STRUCTURE_VSCODE_CACHE,
     });
-    await runProfile(executable, repositoryRoot, false);
-    await runProfile(executable, repositoryRoot, true);
+    await runProfile(executable, repositoryRoot, false, !withoutClipboard);
+    await runProfile(executable, repositoryRoot, true, !withoutClipboard);
 }
 
-async function runProfile(executable: string, repositoryRoot: string, restricted: boolean): Promise<void> {
+async function runProfile(executable: string, repositoryRoot: string, restricted: boolean, isolateClipboard: boolean): Promise<void> {
     const profileRoot = mkdtempSync(join(tmpdir(), "csharp-file-structure-it-"));
     try {
         const userData = join(profileRoot, "user-data");
@@ -63,11 +82,24 @@ async function runProfile(executable: string, repositoryRoot: string, restricted
         const resultFile = join(profileRoot, "suite-result.txt");
         const portFile = join(profileRoot, "cdp-port.txt");
         const errorFile = join(profileRoot, "suite-error.txt");
-        let startupOutput = "";
+        const startupOutput = { stdout: "", stderr: "" };
         let endpointReported = false;
+        const environment = { ...process.env };
+        if (isolateClipboard) {
+            // xvfb-run provides its own DISPLAY and XAUTHORITY. Disconnect from the user's Wayland
+            // compositor and desktop session so clipboard traffic stays on the new X server.
+            for (const name of ["DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET",
+                "ELECTRON_OZONE_PLATFORM_HINT", "DBUS_SESSION_BUS_ADDRESS"]) {
+                delete environment[name];
+            }
+            const runtime = join(profileRoot, "runtime");
+            mkdirSync(runtime, { mode: 0o700 });
+            environment.XDG_RUNTIME_DIR = runtime;
+        }
         await runWithoutShell(
-            executable,
-            [...buildLaunchArguments({
+            isolateClipboard ? "xvfb-run" : executable,
+            [...(isolateClipboard ? ["--auto-servernum", `--error-file=${join(profileRoot, "xvfb.log")}`, executable, "--ozone-platform=x11"] : []),
+                ...buildLaunchArguments({
                 extensionDevelopmentPath: repositoryRoot,
                 extensionTestsPath: join(__dirname, "suite", "index"),
                 userDataDir: userData,
@@ -77,7 +109,7 @@ async function runProfile(executable: string, repositoryRoot: string, restricted
             `--shared-data-dir=${join(profileRoot, "shared-data")}`, "--use-inmemory-secretstorage",
             `--extensionDevelopmentPath=${driver}`, "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", workspace],
             {
-                ...process.env,
+                ...environment,
                 CSHARP_FILE_STRUCTURE_EXPECTED_ROOT: repositoryRoot,
                 CSHARP_FILE_STRUCTURE_RESULT_FILE: resultFile,
                 CSHARP_FILE_STRUCTURE_CDP_PORT_FILE: portFile,
@@ -87,13 +119,15 @@ async function runProfile(executable: string, repositoryRoot: string, restricted
                 CSHARP_FILE_STRUCTURE_DRIVER: join(__dirname, "suite", "index.js"),
                 CSHARP_FILE_STRUCTURE_DRIVER_ERROR: errorFile,
                 CSHARP_FILE_STRUCTURE_TEST_NODE: process.execPath,
+                CSHARP_FILE_STRUCTURE_TEST_CLIPBOARD: isolateClipboard ? "private-x11" : "disabled",
             },
-            chunk => {
+            (chunk, stream) => {
                 if (endpointReported) {
                     return;
                 }
-                startupOutput = (startupOutput + chunk).slice(-8192);
-                const port = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(startupOutput)?.[1];
+                const output = startupOutput[stream] + chunk;
+                const port = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(output)?.[1];
+                startupOutput[stream] = output.slice(-8192);
                 if (port) {
                     endpointReported = true;
                     writeFileSync(portFile, port);
@@ -124,7 +158,7 @@ async function runProfile(executable: string, repositoryRoot: string, restricted
             const evidenceDirectory = join(evidenceRoot, restricted ? "restricted" : "trusted");
             mkdirSync(evidenceDirectory, { recursive: true });
             for (const [from, to] of [["user-data/logs", "profile-logs"], ["suite-result.txt", "suite-result.txt"],
-                ["cdp-port.txt", "cdp-port.txt"], ["export-checks.txt", "export-checks.txt"]] as const) {
+                ["cdp-port.txt", "cdp-port.txt"], ["export-checks.txt", "export-checks.txt"], ["xvfb.log", "xvfb.log"]] as const) {
                 if (existsSync(join(profileRoot, from))) {
                     cpSync(join(profileRoot, from), join(evidenceDirectory, to), { recursive: true });
                 }

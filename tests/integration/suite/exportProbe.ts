@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import * as fs from "node:fs/promises";
-import { basename, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import type { Frame, Page } from "playwright-core";
 import * as vscode from "vscode";
@@ -44,6 +44,17 @@ const expectedXaml = "Private.xaml\nElement Panel\n  Element Text\n";
 /** Drives real Quick Picks and the VS Code simple save dialog from the existing CDP suite. */
 export async function verifyExport(page: Page, frame: Frame, root: string,
     replay: (message: ViewMessage) => void, messages: readonly ViewMessage[]): Promise<void> {
+    const clipboardMode = process.env.CSHARP_FILE_STRUCTURE_TEST_CLIPBOARD;
+    const isolateClipboard = clipboardMode === "private-x11";
+    const authority = process.env.XAUTHORITY;
+    assert.ok(clipboardMode === "disabled" || (isolateClipboard && process.platform === "linux"
+        && /^:\d+$/.test(process.env.DISPLAY ?? "") && authority
+        && !process.env.WAYLAND_DISPLAY), "Clipboard isolation unavailable: expected a launcher-managed Xvfb display.");
+    if (isolateClipboard) {
+        assert.ok(authority && (await fs.stat(authority)).isFile()
+            && ((await fs.stat(dirname(authority))).mode & 0o077) === 0,
+        "Clipboard isolation unavailable: expected private X11 authorization.");
+    }
     const folder = await fs.mkdtemp(join(root, "export-"));
     const sourcePath = join(folder, filename);
     await fs.writeFile(sourcePath, source, "utf8");
@@ -52,7 +63,6 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
     const sourceVersion = sourceDocument.version;
     const configuration = vscode.workspace.getConfiguration("files");
     const settingTarget = vscode.ConfigurationTarget.Global;
-    const clipboard = await vscode.env.clipboard.readText();
     const button = frame.getByRole("button", { name: "出力…" });
     const search = frame.locator("#search");
     const quickInput = page.locator(".quick-input-widget input:visible");
@@ -69,6 +79,7 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
     }
 
     async function begin(operation: "保存" | "コピー", format: keyof typeof expected, name = filename): Promise<void> {
+        assert.ok(operation === "保存" || isolateClipboard, "Clipboard test blocked outside a private display.");
         await ready();
         await button.press("Enter");
         await page.getByText("出力方法 — " + name, { exact: true }).waitFor();
@@ -87,6 +98,14 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
         await toast.getByText(text, { exact: true }).waitFor();
         await ready();
         await vscode.commands.executeCommand("notifications.clearAll");
+    }
+
+    async function verifyCopy(format: keyof typeof expected, content: string, name = filename): Promise<void> {
+        if (isolateClipboard) {
+            await begin("コピー", format, name);
+            await status("構造をクリップボードにコピーしました");
+            assert.equal(await vscode.env.clipboard.readText(), content);
+        }
     }
 
     async function savePath(path: string, replace = false): Promise<void> {
@@ -121,9 +140,7 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
 
             await frame.getByRole("button", { name: "全展開" }).click();
             await first.click();
-            await begin("コピー", format);
-            await status("構造をクリップボードにコピーしました");
-            assert.equal(await vscode.env.clipboard.readText(), expected[format]);
+            await verifyCopy(format, expected[format]);
             await frame.getByRole("button", { name: "全折りたたみ" }).click();
         }
 
@@ -140,7 +157,9 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
         assert.deepEqual(parsed, {
             xmlError: undefined, xmlName: "Pick <b>&\"'𠮷�", htmlName: "Region Pick <b>&\"'𠮷�", extraElements: 0,
         });
-        await fs.appendFile(evidence, "G3-E AC1/AC2: exact bytes and clipboard for all formats; filtered, collapsed, selected, read-only; XML/HTML parsed.\n");
+        await fs.appendFile(evidence, "G3-E AC1/AC2: exact saved bytes for all formats; filtered, collapsed, selected, read-only; XML/HTML parsed.\n"
+            + (isolateClipboard ? "G3-E AC1: real clipboard matches TEXT, XML and HTML on a private Xvfb display.\n"
+                : "G3-E clipboard: NOT VERIFIED (partial regression mode; no clipboard operations).\n"));
 
         await begin("保存", "TEXT");
         await quickInput.press("Escape");
@@ -228,9 +247,7 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
             await savePath(unwritable);
             await status("構造を保存できませんでした。保存先と書き込み権限を確認してください");
             await assert.rejects(fs.stat(unwritable), { code: "ENOENT" });
-            await begin("コピー", "TEXT");
-            await status("構造をクリップボードにコピーしました");
-            assert.equal(await vscode.env.clipboard.readText(), expected.TEXT);
+            await verifyCopy("TEXT", expected.TEXT);
         } finally {
             originalFs.link = originalLink;
             originalFs.open = originalOpen;
@@ -251,9 +268,11 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
         const xamlEditor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(xamlPath)));
         await frame.getByRole("treeitem", { name: "Element Text attribute-secret", exact: true }).waitFor();
         await search.fill("attribute-secret");
-        await begin("コピー", "TEXT", xamlName);
-        await status("構造をクリップボードにコピーしました");
-        assert.equal(await vscode.env.clipboard.readText(), expectedXaml);
+        await begin("保存", "TEXT", xamlName);
+        await quickInput.press("Enter");
+        await status("構造を保存しました");
+        assert.equal(await fs.readFile(join(folder, xamlName + ".structure.txt"), "utf8"), expectedXaml);
+        await verifyCopy("TEXT", expectedXaml, xamlName);
 
         const staleVersion = join(folder, "stale-version.txt");
         await begin("保存", "TEXT", xamlName);
@@ -265,12 +284,9 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
         assert.equal(await fs.readFile(xamlPath, "utf8"), xamlSource);
         await vscode.commands.executeCommand("workbench.action.files.revert");
         await fs.appendFile(evidence, "G3-E AC2: XAML attribute search kept the element without the attribute or body.\n"
-            + "G3-E AC3: cancel, stale version and filter (dialog and before link), existing/alias, process race, link/write failures, copy recovery and cleanup.\n");
+            + "G3-E AC3: cancel, stale version and filter (dialog and before link), existing/alias, process race, link/write failures and cleanup.\n"
+            + (isolateClipboard ? "G3-E AC3: real clipboard copy remains available after save failure.\n" : ""));
     } finally {
         await configuration.update("readonlyInclude", undefined, settingTarget);
-        const currentClipboard = await vscode.env.clipboard.readText();
-        if ([...Object.values(expected), expectedXaml].some(value => value === currentClipboard)) {
-            await vscode.env.clipboard.writeText(clipboard);
-        }
     }
 }

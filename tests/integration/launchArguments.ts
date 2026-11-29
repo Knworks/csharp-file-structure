@@ -36,13 +36,16 @@ export function buildLaunchArguments(paths: VSCodeLaunchPaths): string[] {
  * @returns The exit code; the promise rejects when the process cannot start or exits non-zero.
  */
 export function runWithoutShell(executable: string, args: readonly string[], env: NodeJS.ProcessEnv,
-    observeStderr?: (chunk: string) => void): Promise<number> {
+    observeOutput?: (chunk: string, stream: "stdout" | "stderr") => void): Promise<number> {
     return new Promise<number>((resolve, reject) => {
-        const child = spawn(executable, args, { env, shell: false, stdio: ["inherit", "inherit", observeStderr ? "pipe" : "inherit"] });
-        child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
-            process.stderr.write(chunk);
-            observeStderr?.(chunk);
-        });
+        const output = observeOutput ? "pipe" : "inherit";
+        const child = spawn(executable, args, { env, shell: false, stdio: ["inherit", output, output] });
+        for (const stream of ["stdout", "stderr"] as const) {
+            child[stream]?.setEncoding("utf8").on("data", (chunk: string) => {
+                process[stream].write(chunk);
+                observeOutput?.(chunk, stream);
+            });
+        }
         child.once("error", reject);
         child.once("close", (code, signal) => {
             if (code === 0) {
