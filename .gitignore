@@ -18,6 +18,9 @@ TestResults/
 *.vsix
 /.vscode-test/
 
+# Local Serena agent state
+/.serena/
+
 # OS metadata
 .DS_Store
 Thumbs.db

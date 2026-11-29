@@ -10,6 +10,19 @@ The extension is currently in the design phase. Installation instructions will b
 
 <!-- TODO: Add verified installation and startup steps when the extension is available. -->
 
+## 🛠️ Development
+
+Use Node.js 24.22.3, npm 11.19.1, and .NET SDK 10.0.404 (pinned by `package.json` and `global.json`). `npm test` and `npm run test:integration` also run their own TypeScript builds.
+
+```sh
+npm ci
+npm run build
+npm test
+npm run test:integration
+```
+
+`npm run test:integration` downloads VS Code 1.148.0 into `.vscode-test/` and runs it with a temporary profile.
+
 ## ✨ Features
 
 The first release is planned to include the following features.
