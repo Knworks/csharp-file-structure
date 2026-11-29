@@ -1,4 +1,4 @@
-import type { HostMessage, ToolbarAction, TreeKey, ViewMessage, ViewRow, ViewState, ViewTarget } from "../../src/models/viewProtocol";
+import type { EditAction, HostMessage, ToolbarAction, TreeKey, ViewMessage, ViewRow, ViewState, ViewTarget } from "../../src/models/viewProtocol";
 
 declare function acquireVsCodeApi(): { postMessage(message: ViewMessage): void };
 
@@ -32,6 +32,7 @@ let composing = false;
 let lastSentQuery: string | undefined;
 let lastSentRevision: number | undefined;
 let needsTreeFocus = false;
+let editFocus: EditAction | undefined;
 const items = new Map<string, HTMLElement>();
 const visibleIds: string[] = [];
 
@@ -263,6 +264,26 @@ toolbar.addEventListener("click", event => {
         case "expandAll": send({ type: "expand", all: "open" }); break;
         case "collapseAll": send({ type: "expand", all: "close" }); break;
         case "autoNavigate": vscode.postMessage({ type: "toggleAutoNavigate" }); break;
+        case "moveUp":
+        case "moveDown":
+            if (state) {
+                editFocus = button.id;
+                send({ type: "move", direction: button.id === "moveUp" ? "up" : "down", ids: state.selected });
+            }
+            break;
+        case "wrapRegion":
+        case "unwrapRegion":
+            if (state) {
+                editFocus = button.id;
+                send({ type: button.id, ids: state.selected });
+            }
+            break;
+    }
+});
+
+document.addEventListener("focusin", event => {
+    if (editFocus && event.target !== element(editFocus) && event.target !== document.body) {
+        editFocus = undefined;
     }
 });
 
@@ -337,7 +358,22 @@ scroller.addEventListener("scroll", () => {
 
 window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
     if (event.data?.type === "state" || event.data?.type === "structure" || event.data?.type === "error") {
-        render(event.data.state);
+        const { state: next, editStatus, finishedEdit } = event.data;
+        render(next);
+        showText(element("edit-status"), editStatus ?? "");
+        if (finishedEdit && editFocus === finishedEdit) {
+            editFocus = undefined;
+            const button = element(finishedEdit);
+            if (document.activeElement === button || document.activeElement === document.body) {
+                const row = next.interactive && next.focus ? items.get(next.focus) : undefined;
+                const target = next.reasons[finishedEdit] ? row ?? search : button;
+                if (target === search && search.disabled) {
+                    button.focus();
+                } else {
+                    target.focus();
+                }
+            }
+        }
     }
 });
 vscode.postMessage({ type: "ready" });

@@ -29,7 +29,7 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
         provider.updateAnalysis(state);
         changed.fire(state);
     });
-    const provider = new StructureViewProvider(context.extensionUri, service);
+    const provider = new StructureViewProvider(context.extensionUri, service, analyzer);
     let diffTabActive = isDiffTabActive();
     documents = service;
     context.subscriptions.push(
@@ -38,19 +38,23 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
         changed,
         service,
         vscode.window.onDidChangeActiveTextEditor(() => {
+            provider.invalidateEdit();
             diffTabActive = isDiffTabActive();
             service.activeEditorChanged();
         }),
         vscode.window.tabGroups.onDidChangeTabs(() => {
             const current = isDiffTabActive();
             if (diffTabActive !== current) {
+                provider.invalidateEdit();
                 diffTabActive = current;
                 service.activeEditorChanged();
             }
         }),
         vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
             if (contentChanges.length > 0) {
-                service.documentChanged(document.uri.toString());
+                const uri = document.uri.toString();
+                provider.editorContentChanged(uri);
+                service.documentChanged(uri);
             }
         }),
         vscode.workspace.onDidOpenTextDocument(document => {
@@ -60,6 +64,13 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
         }),
         vscode.workspace.onDidChangeConfiguration(event => {
             const uri = vscode.window.activeTextEditor?.document.uri;
+            if (event.affectsConfiguration("csharpFileStructure.xmlSchemaPath", uri)) {
+                provider.schemaConfigurationChanged();
+            }
+            if (event.affectsConfiguration("files.readonlyInclude", uri)
+                || event.affectsConfiguration("files.readonlyExclude", uri)) {
+                provider.invalidateEdit();
+            }
             if (uri?.scheme === "file" && (event.affectsConfiguration("files.readonlyInclude", uri)
                 || event.affectsConfiguration("files.readonlyExclude", uri))) {
                 provider.updateAnalysis(service.state);
@@ -67,6 +78,7 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
                 provider.publish();
             }
         }),
+        vscode.workspace.onDidGrantWorkspaceTrust(() => provider.schemaConfigurationChanged()),
         vscode.window.registerWebviewViewProvider(structureViewId, provider),
         vscode.commands.registerCommand(showStructureCommandId, async () => {
             await vscode.commands.executeCommand(`${structureViewId}.focus`);

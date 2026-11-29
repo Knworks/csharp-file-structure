@@ -41,6 +41,12 @@
           "default": true,
           "scope": "application",
           "description": "Reveal the source location when a structure row is selected with a single click."
+        },
+        "csharpFileStructure.xmlSchemaPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Workspace-relative path to a local XSD used to validate XML moves in a trusted workspace."
         }
       }
     },
@@ -69,6 +75,13 @@
         "category": "C# File Structure"
       }
     ]
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "XML moves do not read local schema files in untrusted workspaces.",
+      "restrictedConfigurations": ["csharpFileStructure.xmlSchemaPath"]
+    }
   },
   "scripts": {
     "build": "npm run build:host && npm run build:webview && npm run build:analyzer && node scripts/verify-build.mjs",

@@ -65,7 +65,7 @@ export type EditRequest = DocumentSnapshot & {
 export interface EditPlan {
     readonly uri: string;
     readonly version: number;
-    readonly replacements: readonly [];
-    readonly warnings: readonly [];
-    readonly rejectionReason: "edit-not-implemented";
+    readonly replacements: readonly { readonly range: SourceRange; readonly text: string }[];
+    readonly warnings: readonly string[];
+    readonly rejectionReason: string | null;
 }

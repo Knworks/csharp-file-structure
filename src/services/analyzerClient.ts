@@ -342,7 +342,7 @@ export class AnalyzerClient {
             case "hello": return result.protocolVersion === protocolVersion;
             case "shutdown": return Object.keys(result).length === 0;
             case "analyze": return isAnalysisResult(result, pending.document!.text.length);
-            case "planEdit": return isEditPlan(result);
+            case "planEdit": return isEditPlan(result, pending.document!.text.length);
         }
     }
 

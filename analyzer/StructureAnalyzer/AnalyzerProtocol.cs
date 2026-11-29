@@ -125,8 +125,7 @@ internal sealed class AnalyzerProtocol
                 "analyze" or "planEdit" when !m_Initialized => Error(id, "handshake-required"),
                 "analyze" when Snapshot(parameters) is { } snapshot => Analyze(id, snapshot),
                 "planEdit" when Snapshot(parameters) is { } snapshot && ValidEdit(parameters, snapshot) =>
-                    Result(id, new { snapshot.Uri, snapshot.Version, replacements = Array.Empty<object>(),
-                        warnings = Array.Empty<string>(), rejectionReason = "edit-not-implemented" }),
+                    Result(id, PlanEdit(parameters, snapshot)),
                 "hello" or "shutdown" or "analyze" or "planEdit" or null => Error(id, "invalid-request"),
                 _ => Error(id, "unknown-method"),
             };
@@ -202,13 +201,12 @@ internal sealed class AnalyzerProtocol
         if (snapshot.Text.Length > AnalysisLimits.Document || filtered.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
             || (xsd.ValueKind != JsonValueKind.Undefined && (snapshot.Language != "xml"
                 || xsd.ValueKind != JsonValueKind.String || xsd.GetString()!.Length > 32_768))
-            || ids.ValueKind != JsonValueKind.Array || ids.GetArrayLength() is < 1 or > 128)
+            || ids.ValueKind != JsonValueKind.Array || ids.GetArrayLength() > 128)
         {
             return false;
         }
 
-        var uniqueIds = new HashSet<string>(StringComparer.Ordinal);
-        if (ids.EnumerateArray().Any(value => StringValue(value) is not { Length: > 0 } id || !uniqueIds.Add(id)))
+        if (ids.EnumerateArray().Any(value => StringValue(value) is not { Length: > 0 }))
         {
             return false;
         }
@@ -216,11 +214,21 @@ internal sealed class AnalyzerProtocol
         return StringValue(Property(operation, "kind")) switch
         {
             "move" => StringValue(Property(operation, "direction")) is "up" or "down",
-            "wrapRegion" => StringValue(Property(operation, "name")) is { } name && name.Trim().Length > 0
-                && name.AsSpan().IndexOfAny("\r\n\u0085\u2028\u2029") < 0,
-            "unwrapRegion" => ids.GetArrayLength() == 1,
+            "wrapRegion" => StringValue(Property(operation, "name")) is not null,
+            "unwrapRegion" => true,
             _ => false,
         };
+    }
+
+    /// <summary>検証済みの要求を編集計画に変換します。</summary>
+    private static EditPlan PlanEdit(JsonElement parameters, DocumentSnapshot snapshot)
+    {
+        var operation = Property(parameters, "operation");
+        var kind = Property(operation, "kind").GetString()!;
+        var ids = Property(operation, "ids").EnumerateArray().Select(value => value.GetString()!).ToArray();
+        return EditPlanner.Create(snapshot, Property(parameters, "filtered").GetBoolean(), kind, ids,
+            StringValue(Property(operation, kind == "move" ? "direction" : "name")),
+            StringValue(Property(parameters, "xsdText")));
     }
 
     /// <summary>引数の省略または空のオブジェクトを確認します。</summary>

@@ -50,7 +50,9 @@ async function verifyExtension(extension: vscode.Extension<unknown>, api: Extens
     await resolved;
     assert.equal(api.hasResolvedStructureView, true);
 
-    await verifyUnsavedAnalysis(api);
+    if (process.env.CSHARP_FILE_STRUCTURE_TEST_RESTRICTED !== "yes") {
+        await verifyUnsavedAnalysis(api);
+    }
     await verifyView(probe);
 
     // VS Code can exit 0 without running the suite, so the launcher requires this marker.

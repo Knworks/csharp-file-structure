@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import type { DocumentSnapshot, StructureNode } from "../../src/models/analysis";
+import type { DocumentSnapshot, EditRequest, StructureNode } from "../../src/models/analysis";
 import { analyzerExecutable, AnalyzerClient } from "../../src/services/analyzerClient";
 import { captureSnapshot } from "../../src/services/documentService";
 
@@ -19,6 +19,148 @@ function flatten(nodes: readonly StructureNode[]): StructureNode[] {
 function select(text: string, node: StructureNode): string {
     return text.slice(node.selectionRange.start, node.selectionRange.end);
 }
+
+type Operation = EditRequest["operation"];
+
+function editedText(text: string, plan: Awaited<ReturnType<AnalyzerClient["planEdit"]>>): string {
+    assert.equal(plan.rejectionReason, null);
+    assert.equal(plan.replacements.length, 1);
+    const [{ range, text: replacement }] = plan.replacements as [typeof plan.replacements[number]];
+    return text.slice(0, range.start) + replacement + text.slice(range.end);
+}
+
+test("G1-B: preserve comments, attributes, nested regions, mixed EOL and EOF", async t => {
+    const client = new AnalyzerClient(executable);
+    t.after(() => client.shutdown());
+    const a = "  /// <summary>A</summary>\r\n  [Obsolete]\n  void A() {} // keep A";
+    const b = "  void B() {}";
+    const region = "  #region Outer\r\n  #region Inner\n  void C() {}\r\n  #endregion\n  #endregion";
+    for (const eof of ["", "\r\n"]) {
+        const prefix = "class Demo {\r\n";
+        const suffix = "\n}" + eof;
+        const original = prefix + a + "\n" + b + "\r\n\n" + region + suffix;
+        const snapshot = source(original);
+        const [type] = (await client.analyze(snapshot)).roots;
+        const [first, second, outer] = type!.children;
+        const move = await client.planEdit({ ...snapshot, filtered: false,
+            operation: { kind: "move", direction: "down", ids: [second!.id, first!.id] } });
+        assert.deepEqual(move.warnings, ["csharp-order"]);
+        const moved = editedText(original, move);
+        assert.equal(moved, prefix + region + "\r\n\n" + a + "\n" + b + suffix);
+        const [reordered] = (await client.analyze(source(moved))).roots;
+        assert.deepEqual(reordered!.children.map(node => node.name), ["Outer", "A", "B"]);
+        assert.equal(reordered!.children[0]?.children[0]?.children[0]?.name, "C");
+
+        const wrap = await client.planEdit({ ...snapshot, filtered: false,
+            operation: { kind: "wrapRegion", name: "  Pinned  ", ids: [first!.id, second!.id] } });
+        assert.deepEqual(wrap.warnings, []);
+        const wrapped = editedText(original, wrap);
+        assert.equal(wrapped, prefix + "  #region Pinned\r\n" + a + "\n" + b + "\r\n  #endregion\r\n\n" + region + suffix);
+        const [wrappedType] = (await client.analyze(source(wrapped))).roots;
+        const [pinned] = wrappedType!.children;
+        assert.deepEqual(pinned!.children.map(node => node.name), ["A", "B"]);
+        const unwrap = await client.planEdit({ ...source(wrapped), filtered: false,
+            operation: { kind: "unwrapRegion", ids: [pinned!.id] } });
+        assert.equal(editedText(wrapped, unwrap), original);
+
+        const c = outer!.children[0]!.children[0]!;
+        const nested = await client.planEdit({ ...snapshot, filtered: false,
+            operation: { kind: "wrapRegion", name: "Nested edit", ids: [c.id] } });
+        assert.equal(editedText(original, nested), original.replace("  void C() {}", "  #region Nested edit\r\n  void C() {}\r\n  #endregion"));
+    }
+    const trailing = "class Last {}\r\n#region Closing\nclass Kept {}\r\n#endregion";
+    const closing = (await client.analyze(source(trailing))).roots[1]!;
+    const removed = await client.planEdit({ ...source(trailing), filtered: false,
+        operation: { kind: "unwrapRegion", ids: [closing.id] } });
+    assert.equal(editedText(trailing, removed), "class Last {}\r\nclass Kept {}");
+});
+
+test("G1-B: reject unsafe exchange partners and invalid selection without replacements", async t => {
+    const client = new AnalyzerClient(executable);
+    t.after(() => client.shutdown());
+    const a = "void A() {}", b = "void B() {}", c = "void C() {}";
+    const klass = (body: string) => "class Demo {\n" + body + "\n}";
+    const examples: readonly [string, readonly string[], string, (ids: string[]) => Operation, boolean?][] = [
+        [klass(a + "\nint initialized = 1;"), ["A"], "initializer-order", moveDown],
+        [klass(a + "\n#region R\nint P {get;} = 1;\n#endregion"), ["A"], "initializer-order", moveDown],
+        ["enum E { A = 1, B }", ["A"], "implicit-enum-value", moveDown],
+        ["#if true\n" + klass(a + "\n" + b) + "\n#endif", ["A"], "non-region-directive", moveDown],
+        ["#pragma warning disable\n" + klass(a + "\n" + b), ["A"], "non-region-directive", moveDown],
+        ["#region Cross\nclass Demo {\n" + a + "\n#endregion\n" + b + "\n}", ["A"], "crossing-region", moveDown],
+        [klass(a + "\n// detached\n\n" + b), ["A"], "ambiguous-edit-range", moveDown],
+        [klass([a, b, c].join("\n")), ["A", "C"], "non-contiguous", moveDown],
+        [klass(a + "\n#region R\n" + b + "\n#endregion"), ["A", "B"], "different-parent", moveDown],
+        [klass(a + "\n" + b), ["A"], "filtered", moveDown, true],
+        [klass(a + "\n" + b), ["A"], "invalid-region-name", ids => ({ kind: "wrapRegion", ids, name: "  " })],
+        [klass(a + "\n" + b), ["A"], "invalid-region-name", ids => ({ kind: "wrapRegion", ids, name: "a\nb" })],
+    ];
+    for (const [text, names, reason, operation, filtered = false] of examples) {
+        const snapshot = source(text);
+        const nodes = flatten((await client.analyze(snapshot)).roots);
+        const ids = names.map(name => nodes.find(node => node.name === name)!.id);
+        const plan = await client.planEdit({ ...snapshot, filtered, operation: operation(ids) });
+        assert.deepEqual([plan.rejectionReason, plan.replacements, plan.warnings], [reason, [], []], text);
+    }
+    const snapshot = source(klass("#region R\n" + a + "\n#endregion\n#region S\n" + b + "\n#endregion"));
+    const ids = (await client.analyze(snapshot)).roots[0]!.children.map(node => node.id);
+    const plan = await client.planEdit({ ...snapshot, filtered: false,
+        operation: { kind: "unwrapRegion", ids: ids as [string] } });
+    assert.deepEqual([plan.rejectionReason, plan.replacements], ["invalid-unwrap-selection", []]);
+
+    function moveDown(ids: string[]): Operation {
+        return { kind: "move", ids, direction: "down" };
+    }
+});
+
+test("G2-B: swap XML/XAML source and validate only the supplied applicable schema", async t => {
+    const client = new AnalyzerClient(executable);
+    t.after(() => client.shutdown());
+    const sequence = '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="r">'
+        + '<xs:complexType><xs:sequence><xs:element name="b"/><xs:element name="a"/>'
+        + '</xs:sequence></xs:complexType></xs:element></xs:schema>';
+    const original = "<r><a p='1'/>\r\n  <b /></r>";
+    const expected = "<r><b />\r\n  <a p='1'/></r>";
+    for (const [xsdText, warning] of [
+        [undefined, "xsd-not-evaluated"],
+        [sequence, "xsd-valid"],
+        [sequence.replace('name="r"', 'name="unrelated"'), "xsd-not-evaluated"],
+        [sequence.replace("<xs:element", '<xs:include schemaLocation="http://127.0.0.1:1/never.xsd"/><xs:element'), "xsd-not-evaluated"],
+        ['<!DOCTYPE x [<!ENTITY outside SYSTEM "http://127.0.0.1:1/never.xsd">]><x>&outside;</x>', "xsd-not-evaluated"],
+    ] as const) {
+        const plan = await move(original, "xml", xsdText);
+        assert.deepEqual(plan.warnings, ["xml-order", warning]);
+        assert.equal(editedText(original, plan), expected);
+        const [root] = (await client.analyze(source(expected, "xml"))).roots;
+        assert.deepEqual(root!.children.map(node => node.name), ["b", "a"]);
+    }
+    const rejection = await move(original, "xml", sequence.replace('name="b"', 'name="c"'));
+    assert.deepEqual([rejection.rejectionReason, rejection.replacements], ["xsd-invalid", []]);
+    for (const [text, language, reason, nested] of [
+        ["<r><a/>text<b/></r>", "xml", "mixed-content"],
+        ["<r><a><![CDATA[ ]]></a><b/></r>", "xml", "mixed-content"],
+        ['<r><a xml:space="preserve"/><b/></r>', "xml", "xml-space"],
+        ["<r><a/><!-- boundary --><b/></r>", "xml", "xml-sibling-trivia"],
+        ["<r><a/><?between value?><b/></r>", "xml", "xml-sibling-trivia"],
+        ['<Grid xmlns:p="urn:wpf"><p:Grid.Resources><A/><B/></p:Grid.Resources></Grid>', "xaml", "xaml-resource-order", true],
+        ['<Grid xmlns:p="urn:wpf"><A><p:ResourceDictionary/></A><B/></Grid>', "xaml", "xaml-resource-order"],
+        ['<Grid xmlns:p="urn:wpf"><A/><B><p:Button.Resources/></B></Grid>', "xaml", "xaml-resource-order"],
+    ] as const) {
+        const plan = await move(text, language, undefined, nested);
+        assert.deepEqual([plan.rejectionReason, plan.replacements], [reason, []], text);
+    }
+    const xaml = '<Grid xmlns:p="urn:wpf"><p:A><p:Nested /></p:A>  <p:B/></Grid>';
+    const xamlPlan = await move(xaml, "xaml");
+    assert.deepEqual(xamlPlan.warnings, ["xaml-order"]);
+    assert.equal(editedText(xaml, xamlPlan), '<Grid xmlns:p="urn:wpf"><p:B/>  <p:A><p:Nested /></p:A></Grid>');
+
+    async function move(text: string, language: "xaml" | "xml", xsdText?: string, nested = false) {
+        const snapshot = source(text, language);
+        const [root] = (await client.analyze(snapshot)).roots;
+        const picked = nested ? root!.children[0]!.children[0]! : root!.children[0]!;
+        return client.planEdit({ ...snapshot, filtered: false, operation: { kind: "move", direction: "down", ids: [picked.id] },
+            ...(xsdText === undefined ? {} : { xsdText }) });
+    }
+});
 
 test("G1-A: select the active file type and snapshot unsaved text", () => {
     const document = {
@@ -207,11 +349,14 @@ test("G3-A: real analyzer validates v1 requests and handles CRLF through shutdow
         [1, null, "invalid-request"], [1, "early", "handshake-required"], [1, "wrong-protocol", "unsupported-version"],
         [1, "hello", undefined], [1, "bad-version", "invalid-request"], [1, "bad-uri", "invalid-request"],
         [1, null, "invalid-request"], [1, "unknown", "unknown-method"], [1, "edit", undefined],
-        [1, "bad-edit", "invalid-request"], [1, "document-over-limit", undefined], [1, "shutdown", undefined],
+        [1, "bad-edit", undefined], [1, "document-over-limit", undefined], [1, "shutdown", undefined],
     ]);
     assert.deepEqual(responses[3]?.result, { protocolVersion: 1 });
     assert.deepEqual(responses[8]?.result, {
-        uri: snapshot.uri, version: snapshot.version, replacements: [], warnings: [], rejectionReason: "edit-not-implemented",
+        uri: snapshot.uri, version: snapshot.version, replacements: [], warnings: [], rejectionReason: "invalid-selection",
+    });
+    assert.deepEqual(responses[9]?.result, {
+        uri: snapshot.uri, version: snapshot.version, replacements: [], warnings: [], rejectionReason: "filtered",
     });
     assert.deepEqual(responses[10]?.result, {
         uri: snapshot.uri, version: snapshot.version, status: "error", roots: [],
@@ -241,7 +386,7 @@ test("G3-A: document, depth, node, selection and XSD boundary values", async t =
         ...source("<r/>", "xml"), filtered: false, xsdText: "x".repeat(32_768),
         operation: { kind: "move", direction: "up", ids: Array.from({ length: 128 }, (_, index) => String(index)) },
     } as const;
-    assert.equal((await client.planEdit(edit)).rejectionReason, "edit-not-implemented");
+    assert.equal((await client.planEdit(edit)).rejectionReason, "invalid-selection");
     await assert.rejects(client.planEdit({ ...edit, xsdText: edit.xsdText + "x" }), /request-rejected/);
     await assert.rejects(client.planEdit({ ...edit, operation: { ...edit.operation, ids: [...edit.operation.ids, "128"] } }),
         /request-rejected/);
