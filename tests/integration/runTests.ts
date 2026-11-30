@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { machine, release, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -66,7 +66,9 @@ async function main(): Promise<void> {
 
 async function runProfile(executable: string, repositoryRoot: string, restricted: boolean, isolateClipboard: boolean,
     vsix?: string, performance = false): Promise<void> {
-    const profileRoot = mkdtempSync(join(tmpdir(), "csharp-file-structure-it-"));
+    // VS Code places its main IPC socket below user-data. macOS per-user TMPDIR can exceed sockaddr_un's size.
+    const temp = process.platform === "darwin" ? realpathSync.native("/tmp") : tmpdir();
+    const profileRoot = mkdtempSync(join(temp, "csharp-file-structure-it-"));
     try {
         const userData = join(profileRoot, "user-data");
         const workspace = join(profileRoot, "workspace");
