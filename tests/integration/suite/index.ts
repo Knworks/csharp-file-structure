@@ -79,7 +79,7 @@ async function verifyUnsavedAnalysis(api: ExtensionApi): Promise<void> {
     console.log("G1-A/G3-A: active untitled text, version and UTF-16 selection verified in VS Code");
 }
 
-function waitForAnalysis(api: ExtensionApi, uri: string, minimumVersion: number): Promise<AnalysisResult> {
+export function waitForAnalysis(api: ExtensionApi, uri: string, minimumVersion: number): Promise<AnalysisResult> {
     const current = api.documentAnalysis.state;
     if (current.kind === "result" && current.result.uri === uri && current.result.version >= minimumVersion) {
         return Promise.resolve(current.result);

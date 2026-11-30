@@ -395,27 +395,58 @@ test("G3-A: real analyzer validates v1 requests and handles CRLF through shutdow
 test("G3-A: document, depth, node, selection and XSD boundary values", async t => {
     const client = new AnalyzerClient(executable);
     t.after(() => client.shutdown());
-    const large = "<r/>" + " ".repeat(262_144 - 4);
-    for (const [text, code] of [
-        [large, "document-limit"],
-        ["<r>".repeat(64) + "</r>".repeat(64), "depth-limit"],
-        ["<r>" + "<x/>".repeat(9_999) + "</r>", "node-limit"],
+    const large = "<r><!--😀" + " ".repeat(262_144 - "<r><!--😀--></r>".length) + "--></r>";
+    assert.equal(large.length, 262_144);
+    for (const [text, code, nodes] of [
+        [large, "document-limit", 1],
+        ["<r>".repeat(64) + "</r>".repeat(64), "depth-limit", 64],
+        ["<r>" + "<x/>".repeat(9_999) + "</r>", "node-limit", 10_000],
     ] as const) {
         const result = await client.analyze(source(text, "xml"));
-        assert.equal(result.status, "ok");
+        assert.deepEqual([result.status, result.diagnostics], ["ok", []]);
+        const pending = [...result.roots];
+        let count = 0;
+        while (pending.length) {
+            const node = pending.pop()!;
+            count++;
+            pending.push(...node.children);
+        }
+        assert.equal(count, nodes);
         const over = code === "depth-limit" ? "<r>" + text + "</r>"
             : code === "node-limit" ? text.replace("</r>", "<x/></r>") : text + " ";
         const rejected = await client.analyze(source(over, "xml"));
         assert.deepEqual([rejected.status, rejected.roots, rejected.diagnostics[0]?.code], ["error", [], code]);
     }
-    const edit = {
-        ...source("<r/>", "xml"), filtered: false, xsdText: "x".repeat(32_768),
-        operation: { kind: "move", direction: "up", ids: Array.from({ length: 128 }, (_, index) => String(index)) },
-    } as const;
-    assert.equal((await client.planEdit(edit)).rejectionReason, "invalid-selection");
-    await assert.rejects(client.planEdit({ ...edit, xsdText: edit.xsdText + "x" }), /request-rejected/);
-    await assert.rejects(client.planEdit({ ...edit, operation: { ...edit.operation, ids: [...edit.operation.ids, "128"] } }),
-        /request-rejected/);
+});
+
+test("G5-A: selection and XSD exact boundaries are accepted independently", async t => {
+    const client = new AnalyzerClient(executable);
+    t.after(() => client.shutdown());
+    const document = source("<r>" + Array.from({ length: 130 }, (_, index) => `<x id="${index}"/>`).join("") + "</r>", "xml");
+    const analyzed = await client.analyze(document);
+    assert.equal(analyzed.status, "ok");
+    const children = analyzed.roots[0]!.children;
+    assert.equal(children.length, 130);
+    const ids = children.slice(1, 129).map(node => node.id);
+    const direction = "up";
+    const kind = "move";
+    const filtered = false;
+    const allowed = await client.planEdit({ ...document, filtered, operation: { kind, direction, ids } });
+    assert.equal(allowed.rejectionReason, null);
+    assert.equal(allowed.replacements.length, 1);
+    await assert.rejects(client.planEdit({ ...document, filtered,
+        operation: { kind, direction, ids: [...ids, children[129]!.id] } }), /request-rejected/);
+
+    const before = '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">'
+        + '<xs:element name="r"><xs:complexType><xs:sequence><xs:element name="x" type="xs:anyType" minOccurs="0" maxOccurs="unbounded"/>'
+        + "</xs:sequence></xs:complexType></xs:element></xs:schema>";
+    const xsdText = before.padEnd(32_768, " ");
+    const edit = { ...document, filtered, xsdText, operation: { kind, direction, ids: [children[1]!.id] } } as const;
+    const withSchema = await client.planEdit(edit);
+    assert.equal(withSchema.rejectionReason, null);
+    assert.equal(withSchema.replacements.length, 1);
+    assert.ok(withSchema.warnings.includes("xsd-valid"));
+    await assert.rejects(client.planEdit({ ...edit, xsdText: xsdText + " " }), /request-rejected/);
 });
 
 test("G3-A: real analyzer closes on overlong and incomplete request frames", async () => {

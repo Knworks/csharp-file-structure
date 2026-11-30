@@ -1,0 +1,57 @@
+# MVPの配布前検証
+
+対応する検証IDは [実装への引き継ぎ](05_implementation_readiness.md) の G1〜G5。GitHub Actions の `Verify MVP` が対応 OS・CPU ごとに実行される。成果物名は `mvp-<target>-<SHA>` で、`result.json` にコミット、OS・CPU、ランナー、版、コマンドと終了結果を記録する。同じフォルダーに VSIX、静的検査の SHA-256、統合ログ、該当する性能測定値が入る。[GitHub のホスト型ランナー](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+
+## 自動検証
+
+| VSIX対象 | ネイティブランナー | 回帰・配布確認 |
+| --- | --- | --- |
+| `win32-x64` | `windows-2025` | G1〜G3、G4、G5。実クリップボードは手動確認 |
+| `win32-arm64` | `windows-11-arm` | G1〜G3、G4。実クリップボードは手動確認 |
+| `linux-x64` | `ubuntu-24.04` | G1〜G3、G4。認証付きの専用 Xvfb で実クリップボードを確認 |
+| `linux-arm64` | `ubuntu-24.04-arm` | G1〜G3、G4。認証付きの専用 Xvfb で実クリップボードを確認 |
+| `darwin-x64` | `macos-15-intel` | G1〜G3、G4。実クリップボードは手動確認 |
+| `darwin-arm64` | `macos-15` | G1〜G3、G4。実クリップボードは手動確認 |
+
+固定ツールチェーン（Node.js 24.22.3、npm 11.19.1、.NET SDK 10.0.404）の対象ネイティブ環境で、同じ SHA をチェックアウトして実行する。
+
+```sh
+npm run verify:target -- <target> <runner>
+```
+
+個別の再実行は以下のとおり。
+
+```sh
+npm ci
+npm run build
+npm test
+npm run package -- --target <target>
+node scripts/verify-vsix.mjs <target> <vsix>
+npm run test:vsix -- <target> <vsix>
+```
+
+Linux の画面試験は `xvfb-run -a npm run test:integration` と `xvfb-run -a npm run test:vsix -- <target> <vsix>` を使用する。Windows と macOS の回帰は `npm run test:integration -- --without-clipboard` を使う。実クリップボードを使う経路は、専用 X サーバーまたはホストとの共有を無効にした専用の検証環境で実施する。macOS では通常の署名と属性の検査を有効な状態で起動する。
+
+G5 は `windows-2025` 上で Release の `npm run build` の後に `npm run test:performance` を単独で実行する。3 形式各 5,001 ノードを使い、ウォームアップ後の 20 件の昇順 19 番目を判定する。文書・深さ・ノード・選択・XSD の上限と上限 +1、および 3 秒の期限と回復も実行する。ローカルでログを保存する場合は、実行前に環境変数 `CSHARP_FILE_STRUCTURE_TEST_EVIDENCE` を絶対パスに設定する。制限値は [G5](05_implementation_readiness.md#-g5-性能と上限) に従う。
+
+## リリース担当者の実機確認
+
+対象 VSIX と自動検証の `result.json` で SHA と SHA-256 を照合する。手動で確認した実機、OS・CPU、VS Code、支援技術の版、結果、日時、担当者を記録する。対象ランナーを起動できない場合は「未検証」と記録し、上表と同じネイティブ環境で再実行する。
+
+1. Windows 11 x64 実機で `npm run test:vsix -- win32-x64 <vsix>` を実行し、隔離した VS Code 1.148.0 で製品ビューと同梱 Analyzer が起動することを確認する。
+2. NVDA（Windows）、VoiceOver（macOS）、Orca（Linux）をそれぞれ起動する。空の隔離プロファイルへ対象 VSIX をインストールし、宣言を複数持つ C#、要素を複数持つ XAML・XML を開く。長いメソッド名または要素名を含める。
+3. サイドバー幅を 240 と 400 CSS px に調整し、明・暗・高コントラストで繰り返す。キーボードでツールバー、検索、ツリーへ移動する。操作名、無効理由、対象名と種別、選択と展開状態の読み上げ、フォーカス表示、長い行の表示を確認する。
+4. ツリーで項目を選び、ツールバーから上下移動を実行する。確認ダイアログでファイル名・対象件数・警告・取消を認識できることと、キーボードで取消できることを確認する。取消後は元の操作にフォーカスが戻り、文書が変わらないことを確認する。
+5. 実クリップボードを確認する場合は、ホスト共有や転送が無効であることを事前に記録する。検索したツリーをテキスト、XML、HTML の順にコピーし、同じ隔離環境の空の文書に貼り付け、形式と内容を照合する。分離を確認できない環境は「未検証」として記録する。
+
+| 手動確認 | SHA / VSIXのSHA-256 | OS・CPU / VS Code | 支援技術と版 | 結果・日時・担当・証跡 |
+| --- | --- | --- | --- | --- |
+| Windows 11 x64の起動 | | | | 未検証 |
+| NVDA | | | | 未検証 |
+| VoiceOver | | | | 未検証 |
+| Orca | | | | 未検証 |
+| Windows/macOS 実クリップボード（対象ごとに記録） | | | | 未検証 |
+
+## 配布判定
+
+同じ SHA・VSIX で静的検査、ネイティブ起動、および対象の G3 が合格し、該当する手動検証の結果が揃った対象を配布できる。Windows x64 は G5 の規定環境での合格と Windows 11 x64 での実機起動を確認する。クロス生成と WSL の結果はネイティブ判定から除く。結果が失敗または未検証の場合は、失敗箇所や環境制約と再実行時の SHA・結果を記録する。Marketplace 公開と一般公開に必要な署名の手続きは配布担当者が行う。

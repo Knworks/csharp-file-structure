@@ -822,6 +822,8 @@ async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<Fram
     const parent = frame.parentFrame();
     assert.ok(parent);
     const theme = vscode.workspace.getConfiguration("workbench");
+    const profile = process.env.CSHARP_FILE_STRUCTURE_PROFILE_ROOT;
+    const completed: { theme: string; width: number; status: string }[] = [];
     const themes = [["Light Modern", "vscode-light"], ["Dark Modern", "vscode-dark"],
         ["Default High Contrast", "vscode-high-contrast"]] as const;
     await expectAttribute(frame.getByRole("tree"), "aria-disabled", "false");
@@ -885,10 +887,47 @@ async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<Fram
             await expectAttribute(longRow, "aria-level", "2");
             await expectAttribute(longRow, "aria-selected", "false");
             await expectAttribute(item(frame, "Class Demo"), "aria-expanded", "true");
-            await longRow.press("Home");
+            const gamma = item(frame, "Method Gamma() void");
+            await page.keyboard.press("ArrowUp");
+            await expectFocused(gamma);
+            await page.keyboard.press("Space");
+            await expectAttribute(gamma, "aria-selected", "true");
+            await page.keyboard.press("Shift+Tab");
+            await expectFocused(search);
+            await page.keyboard.press("Shift+Tab");
+            await expectFocused(move);
+            await expectAttribute(move, "aria-disabled", "false");
+
+            const beforeCancel = editor.document.version;
+            await page.keyboard.press("Enter");
+            const dialog = page.locator(".monaco-dialog-box");
+            const confirm = dialog.getByRole("button", { name: "移動する", exact: true });
+            const cancel = dialog.getByRole("button", { name: /^(Cancel|キャンセル)$/ });
+            await confirm.waitFor({ timeout: 8_000 });
+            assert.match(await dialog.innerText(), /選択1件を上へ移動しますか/);
+            assert.match(await dialog.innerText(), /宣言順が変わります/);
+            for (let tab = 0; tab < 6 && !await cancel.evaluate(node => node === document.activeElement); tab++) {
+                await page.keyboard.press("Tab");
+            }
+            await expectFocused(cancel);
+            await page.keyboard.press("Enter");
+            await dialog.waitFor({ state: "hidden" });
+            await expectFocused(move);
+            assert.equal(editor.document.version, beforeCancel);
+            await page.keyboard.press("Tab");
+            await expectFocused(search);
+            await page.keyboard.press("Tab");
+            await expectFocused(gamma);
+            await page.keyboard.press("Space");
+            await expectAttribute(gamma, "aria-selected", "false");
+            await page.keyboard.press("Home");
             await expectFocused(item(frame, "Class Demo"));
             assert.match(editor.document.getText(), /VeryLongSignature/);
-            console.log(`G3-F: ${className}, ${width}px, ${measurement.bodyBackground}, toolbar/Tab/tree/ARIA/focus/truncation/font verified.`);
+            completed.push({ theme: name, width, status: "pass" });
+            if (profile) {
+                await writeFile(join(profile, "g3-f.json"), JSON.stringify({ cases: completed, status: completed.length === 6 ? "pass" : "incomplete" }, null, 2));
+            }
+            console.log(`G3-F: ${className}, ${width}px, toolbar, search, tree, confirmation, cancellation and focus verified.`);
         }
     }
     const root = item(frame, "Class Demo");
