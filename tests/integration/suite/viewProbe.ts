@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
-import type { Frame, Page } from "playwright-core";
+import type { Browser, Frame, Page } from "playwright-core";
 import * as vscode from "vscode";
 import { showStructureCommandId } from "../../../src/identifiers";
 import type { DocumentSnapshot, EditRequest } from "../../../src/models/analysis";
@@ -141,30 +141,14 @@ const code = [
 ].join("\n");
 
 export async function verifyView(probe: ReturnType<typeof observeView>): Promise<void> {
-    const portPath = process.env.CSHARP_FILE_STRUCTURE_CDP_PORT_FILE;
     const root = process.env.CSHARP_FILE_STRUCTURE_PROFILE_ROOT;
     const settingsPath = process.env.CSHARP_FILE_STRUCTURE_TEST_SETTINGS;
-    assert.ok(portPath && root && settingsPath);
-    const port = await until(() => {
-        try { return readFileSync(portPath, "utf8"); } catch { return undefined; }
-    }, "test-only loopback CDP endpoint");
-    assert.match(port, /^\d+$/);
-    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    assert.ok(root && settingsPath);
+    const browser = await connectToWorkbench();
     try {
         const codeEditor = await showFile(root, "VeryLongFileNameThatMustKeepItsSuffixVisibleInTheStructureView.cs", code);
         await vscode.commands.executeCommand(showStructureCommandId);
-        const [page, frame] = await until(async () => {
-            for (const context of browser.contexts()) {
-                for (const page of context.pages()) {
-                    for (const frame of page.frames()) {
-                        if (await frame.locator("#tree[aria-multiselectable=true]").count().catch(() => 0) === 1) {
-                            return [page, frame] as const;
-                        }
-                    }
-                }
-            }
-            return undefined;
-        }, "the product Webview frame");
+        const [page, frame] = await findStructureView(browser);
         if (process.env.CSHARP_FILE_STRUCTURE_TEST_RESTRICTED === "yes") {
             await verifyUntrustedSchema(page, frame, probe);
             return;
@@ -194,6 +178,33 @@ export async function verifyView(probe: ReturnType<typeof observeView>): Promise
     } finally {
         await browser.close();
     }
+}
+
+/** Connects to the loopback endpoint created by the isolated test launcher. */
+export async function connectToWorkbench(): Promise<Browser> {
+    const portPath = process.env.CSHARP_FILE_STRUCTURE_CDP_PORT_FILE;
+    assert.ok(portPath);
+    const port = await until(() => {
+        try { return readFileSync(portPath, "utf8"); } catch { return undefined; }
+    }, "test-only loopback CDP endpoint");
+    assert.match(port, /^\d+$/);
+    return chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+}
+
+/** Finds the product Webview in the test workbench. */
+export async function findStructureView(browser: Browser): Promise<readonly [Page, Frame]> {
+    return until(async () => {
+        for (const context of browser.contexts()) {
+            for (const page of context.pages()) {
+                for (const frame of page.frames()) {
+                    if (await frame.locator("#tree[aria-multiselectable=true]").count().catch(() => 0) === 1) {
+                        return [page, frame] as const;
+                    }
+                }
+            }
+        }
+        return undefined;
+    }, "the product Webview frame");
 }
 
 async function verifyUntrustedSchema(page: Page, frame: Frame, probe: ReturnType<typeof observeView>): Promise<void> {
@@ -517,7 +528,7 @@ async function verifyClearedEditStatus(page: Page, frame: Frame, root: string): 
     console.log("G3-D R2: target:null Host messages and Webview cleared after refusal and apply failure.");
 }
 
-async function confirmMove(page: Page): Promise<void> {
+export async function confirmMove(page: Page): Promise<void> {
     await page.locator(".monaco-dialog-box").getByRole("button", { name: "移動する" }).click({ timeout: 8_000 });
 }
 
@@ -925,7 +936,9 @@ async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<Fram
             assert.match(editor.document.getText(), /VeryLongSignature/);
             completed.push({ theme: name, width, status: "pass" });
             if (profile) {
-                await writeFile(join(profile, "g3-f.json"), JSON.stringify({ cases: completed, status: completed.length === 6 ? "pass" : "incomplete" }, null, 2));
+                await writeFile(join(profile, "g3-f.json"), JSON.stringify({
+                    sha: process.env.CSHARP_FILE_STRUCTURE_SHA, cases: completed, status: completed.length === 6 ? "pass" : "incomplete",
+                }, null, 2));
             }
             console.log(`G3-F: ${className}, ${width}px, toolbar, search, tree, confirmation, cancellation and focus verified.`);
         }

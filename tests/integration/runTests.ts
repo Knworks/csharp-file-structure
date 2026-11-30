@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { machine, release, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { downloadAndUnzipVSCode } from "@vscode/test-electron";
-import { buildLaunchArguments, runWithoutShell } from "./launchArguments";
+import { buildLaunchArguments, macVsCodeExecutable, runWithoutShell } from "./launchArguments";
 
 const minimumSupportedVsCode = "1.148.0";
 
@@ -52,10 +52,12 @@ async function main(): Promise<void> {
             join(__dirname, "../unit/analyzerClient.test.js"), join(__dirname, "../unit/sourceAnalysis.test.js")], process.env);
     }
     // VS Code cannot start from an install path containing "%", so the cache can be moved elsewhere.
-    const executable = await downloadAndUnzipVSCode({
+    const downloadHint = await downloadAndUnzipVSCode({
         version: minimumSupportedVsCode,
         cachePath: process.env.CSHARP_FILE_STRUCTURE_VSCODE_CACHE,
     });
+    const executable = process.platform === "darwin" ? macVsCodeExecutable(downloadHint) : downloadHint;
+    console.log(`VS Code ${minimumSupportedVsCode} executable: ${executable}`);
     await runProfile(executable, repositoryRoot, false, isolateClipboard, packaged?.path, performance);
     if (!packaged && !performance) {
         await runProfile(executable, repositoryRoot, true, isolateClipboard);
@@ -111,10 +113,12 @@ async function runProfile(executable: string, repositoryRoot: string, restricted
         const startupOutput = { stdout: "", stderr: "" };
         let endpointReported = false;
         const environment = { ...process.env };
-        if (vsix || performance) {
-            environment.CSHARP_FILE_STRUCTURE_SHA = execFileSync("git", ["rev-parse", "HEAD"],
-                { cwd: repositoryRoot, encoding: "utf8", windowsHide: true }).trim();
+        const sha = execFileSync("git", ["rev-parse", "HEAD"],
+            { cwd: repositoryRoot, encoding: "utf8", windowsHide: true }).trim();
+        if (environment.MVP_VERIFICATION_SHA && environment.MVP_VERIFICATION_SHA !== sha) {
+            throw new Error(`Checkout SHA ${sha} does not match verification SHA ${environment.MVP_VERIFICATION_SHA}.`);
         }
+        environment.CSHARP_FILE_STRUCTURE_SHA = sha;
         if (performance) {
             environment.CSHARP_FILE_STRUCTURE_DOTNET_SDK = execFileSync("dotnet", ["--version"],
                 { cwd: repositoryRoot, encoding: "utf8", windowsHide: true }).trim();
@@ -137,6 +141,7 @@ async function runProfile(executable: string, repositoryRoot: string, restricted
             }
             expectedRoot = join(extensionsDir, installed[0].name);
             environment.CSHARP_FILE_STRUCTURE_VSIX_SHA256 = createHash("sha256").update(readFileSync(vsix)).digest("hex");
+            environment.CSHARP_FILE_STRUCTURE_VSIX_FILE = basename(vsix);
         }
         if (isolateClipboard) {
             // xvfb-run provides its own DISPLAY and XAUTHORITY. Disconnect from the user's Wayland

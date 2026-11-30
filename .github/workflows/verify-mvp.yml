@@ -7,9 +7,12 @@ on:
 permissions:
   contents: read
 
+env:
+  MVP_VERIFICATION_SHA: ${{ github.event_name != 'pull_request' && github.sha || github.event.pull_request.head.sha }}
+
 jobs:
   native:
-    name: ${{ matrix.target }} · ${{ matrix.runner }}
+    name: ${{ matrix.target }} · ${{ matrix.runner }} · ${{ github.event_name != 'pull_request' && github.sha || github.event.pull_request.head.sha }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     strategy:
@@ -23,8 +26,13 @@ jobs:
           - { target: darwin-x64, runner: macos-15-intel }
           - { target: darwin-arm64, runner: macos-15 }
     steps:
+      - name: Check verification SHA
+        shell: pwsh
+        run: |
+          if ($env:MVP_VERIFICATION_SHA -cnotmatch '\A[0-9a-f]{40}\z') { throw 'A full verification commit SHA is required.' }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ env.MVP_VERIFICATION_SHA }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -47,6 +55,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: mvp-${{ matrix.target }}-${{ github.sha }}
-          path: out/verification/${{ matrix.target }}/
+          name: mvp-${{ matrix.target }}-${{ env.MVP_VERIFICATION_SHA }}
+          path: out/verification/${{ matrix.target }}/${{ env.MVP_VERIFICATION_SHA }}/
           if-no-files-found: warn

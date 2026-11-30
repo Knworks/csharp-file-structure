@@ -5,6 +5,10 @@ import * as vscode from "vscode";
 import type { ExtensionApi } from "../../../src/extension";
 import { extensionId, showStructureCommandId } from "../../../src/identifiers";
 import { waitForAnalysis } from "./index";
+import { confirmMove, connectToWorkbench, findStructureView } from "./viewProbe";
+
+const before = "class InstalledAnalyzer {\n    void NativeMethod() {}\n    void NextMethod() {}\n}\n";
+const after = "class InstalledAnalyzer {\n    void NextMethod() {}\n    void NativeMethod() {}\n}\n";
 
 /** Exercises the installed extension and the bundled analyzer with a sterile .NET environment. */
 export async function run(): Promise<void> {
@@ -26,9 +30,9 @@ export async function run(): Promise<void> {
         typeof import("../../../src/services/analyzerClient");
     const executable = analyzerExecutable(extension.extensionPath);
     accessSync(executable, constants.X_OK);
-    const document = await vscode.workspace.openTextDocument({
-        language: "csharp", content: "class InstalledAnalyzer { void NativeMethod() {} }",
-    });
+    const sourcePath = join(profile, "workspace", "Installed.cs");
+    writeFileSync(sourcePath, before);
+    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(sourcePath));
     const client = new AnalyzerClient(executable);
     try {
         // The product client must complete the hello round trip before sending analyze.
@@ -43,14 +47,46 @@ export async function run(): Promise<void> {
     const api = await extension.activate();
     await vscode.window.showTextDocument(document);
     await vscode.commands.executeCommand(showStructureCommandId);
-    const analysis = await waitForAnalysis(api, document.uri.toString(), document.version);
+    const analyze = async (stage: string, minimumVersion: number) =>
+        waitForAnalysis(api, document.uri.toString(), minimumVersion).catch((error: unknown) => {
+            throw new Error(`${stage}: expected analysis for version ${minimumVersion}, editor version ${document.version}, `
+                + `analysis state ${api.documentAnalysis.state.kind}`, { cause: error });
+        });
+    const analysis = await analyze("Initial installed analysis", document.version);
     assert.equal(api.hasResolvedStructureView, true);
     assert.equal(analysis.roots[0]?.name, "InstalledAnalyzer");
+    assert.equal(document.getText(), before);
+
+    const browser = await connectToWorkbench();
+    try {
+        const [page, frame] = await findStructureView(browser);
+        const first = frame.getByRole("treeitem", { name: "Method NativeMethod() void", exact: true });
+        await first.click({ timeout: 10_000 });
+        const move = frame.getByRole("button", { name: "下へ移動", exact: true });
+        await frame.locator('#moveDown[aria-disabled="false"]').waitFor({ timeout: 10_000 });
+        const initialVersion = document.version;
+        await move.press("Enter");
+        await confirmMove(page);
+        const applied = await analyze("Installed move", initialVersion + 1);
+        assert.equal(document.getText(), after);
+        assert.deepEqual(applied.roots[0]?.children.map(node => node.name), ["NextMethod", "NativeMethod"]);
+        const appliedVersion = document.version;
+        await page.locator(".editor-instance .view-line:visible").first().click({ timeout: 10_000 });
+        await page.waitForFunction(() => Boolean(window.document.activeElement?.closest(".editor-instance")),
+            undefined, { timeout: 10_000 });
+        await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+        const restored = await analyze("Installed Undo", appliedVersion + 1);
+        assert.equal(document.getText(), before);
+        assert.deepEqual(restored.roots[0]?.children.map(node => node.name), ["NativeMethod", "NextMethod"]);
+    } finally {
+        await browser.close();
+    }
 
     writeFileSync(join(profile, "installed.json"), JSON.stringify({
         status: "pass", id: extension.id, extensionVersion: extension.packageJSON.version, vscode: vscode.version,
         os: process.platform, cpu: process.arch, executable, hello: "pass", analyze: "pass", view: "pass",
-        sha: process.env.CSHARP_FILE_STRUCTURE_SHA, vsixSha256: process.env.CSHARP_FILE_STRUCTURE_VSIX_SHA256,
+        edit: "pass", undo: "pass", sha: process.env.CSHARP_FILE_STRUCTURE_SHA,
+        vsixSha256: process.env.CSHARP_FILE_STRUCTURE_VSIX_SHA256, vsixFile: process.env.CSHARP_FILE_STRUCTURE_VSIX_FILE,
         runtime: JSON.parse(readFileSync(join(expectedRoot, "bin/analyzer/StructureAnalyzer.runtimeconfig.json"), "utf8"))
             .runtimeOptions.includedFrameworks,
         externalDotnetPath: "removed", externalCsharpExtension: "absent",

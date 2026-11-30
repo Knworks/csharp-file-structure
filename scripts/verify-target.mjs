@@ -11,9 +11,6 @@ if (!runner || extra.length || !process.env.npm_execpath) {
     throw new Error("Usage: npm run verify:target -- <target> <runner>");
 }
 const repository = fileURLToPath(new URL("../", import.meta.url));
-const evidence = resolve(repository, "out", "verification", target);
-const environment = { ...process.env, CSHARP_FILE_STRUCTURE_TEST_EVIDENCE: evidence };
-mkdirSync(evidence, { recursive: true });
 
 function query(executable, args) {
     return execFileSync(executable, args, { cwd: repository, encoding: "utf8", windowsHide: true }).trim();
@@ -22,15 +19,24 @@ function query(executable, args) {
 const lockPaths = ["package.json", "package-lock.json", "analyzer/StructureAnalyzer/packages.lock.json",
     "analyzer/StructureAnalyzer/packages.publish.lock.json"];
 const sha = query("git", ["rev-parse", "HEAD"]);
+const expectedSha = process.env.MVP_VERIFICATION_SHA ?? (process.env.GITHUB_ACTIONS === "true" ? "" : sha);
+if (!/^[0-9a-f]{40}$/.test(expectedSha)) {
+    throw new Error("MVP_VERIFICATION_SHA must be a full lowercase Git commit SHA.");
+}
+const evidence = resolve(repository, "out", "verification", target, expectedSha);
+const environment = { ...process.env, MVP_VERIFICATION_SHA: expectedSha, CSHARP_FILE_STRUCTURE_TEST_EVIDENCE: evidence };
+mkdirSync(evidence, { recursive: true });
 const version = JSON.parse(query("git", ["show", "HEAD:package.json"])).version;
-const artifactName = `csharp-file-structure-${target}-${version}.vsix`;
-const vsix = join(repository, artifactName);
+const packageStem = `csharp-file-structure-${target}-${version}`;
+const builtVsix = join(repository, `${packageStem}.vsix`);
+const artifactName = `${packageStem}-${expectedSha}.vsix`;
+const vsix = join(evidence, artifactName);
 const report = {
-    sha, target, runner, extensionVersion: version, vscode: "1.148.0", node: process.version,
+    sha, expectedSha, target, runner, extensionVersion: version, vscode: "1.148.0", node: process.version,
     npm: query(process.execPath, [process.env.npm_execpath, "--version"]), dotnet: query("dotnet", ["--version"]),
     platform: process.platform, cpu: process.arch, machine: machine(), release: release(),
     image: { os: process.env.ImageOS, version: process.env.ImageVersion, runnerArch: process.env.RUNNER_ARCH },
-    commands: {}, distribution: "not-verified",
+    commands: {}, automatedVerification: "not-verified", distribution: "not-verified",
 };
 
 function save() {
@@ -38,8 +44,7 @@ function save() {
 }
 
 function sameInputs() {
-    return (!process.env.GITHUB_SHA || sha === process.env.GITHUB_SHA)
-        && sha === query("git", ["rev-parse", "HEAD"])
+    return expectedSha === query("git", ["rev-parse", "HEAD"])
         && query("git", ["status", "--porcelain=v1", "--", ...lockPaths]) === "";
 }
 
@@ -73,7 +78,25 @@ function notVerified(key, reason) {
     report.commands[key] = { status: "not-verified", reason };
 }
 
+function matchesEvidence(key, file, validate) {
+    try {
+        const result = JSON.parse(readFileSync(join(evidence, file), "utf8"));
+        if (result.sha !== expectedSha || result.status !== "pass" || !validate(result)) {
+            throw new Error(`Result did not match ${expectedSha} and the expected successful evidence.`);
+        }
+        report[key] = { status: "pass" };
+        return true;
+    } catch (error) {
+        report[key] = { status: "fail", file, error: error.message };
+        console.error(`${key} failed: ${error.message}`);
+        return false;
+    }
+}
+
 try {
+    if (sha !== expectedSha) {
+        throw new Error(`Checkout SHA ${sha} does not match verification SHA ${expectedSha}.`);
+    }
     if (!sameInputs() || query("git", ["status", "--porcelain=v1"]) !== ""
         || target !== `${process.platform}-${process.arch}` || /microsoft|wsl/i.test(release())
         || (process.env.RUNNER_ARCH && process.env.RUNNER_ARCH.toLowerCase() !== process.arch)) {
@@ -90,7 +113,8 @@ try {
     const unit = build && await npm("unit", ["test"]);
     const linux = process.platform === "linux";
     const integration = build && await npm("integration",
-        linux ? ["run", "test:integration"] : ["run", "test:integration", "--", "--without-clipboard"], linux);
+        linux ? ["run", "test:integration"] : ["run", "test:integration", "--", "--without-clipboard"], linux)
+        && matchesEvidence("integrationEvidence", "trusted/g3-f.json", result => result.cases.length === 6);
     if (!build) {
         notVerified("unit", "Release build failed");
         notVerified("integration", "Release build failed");
@@ -100,30 +124,29 @@ try {
     }
     const packaged = await npm("package", ["run", "package", "--", "--target", target]);
     let native = false;
-    if (packaged && existsSync(vsix)) {
+    if (packaged && existsSync(builtVsix)) {
         const { verifyVsix } = await import("./verify-vsix.mjs");
-        report.static = await verifyVsix(target, vsix);
-        copyFileSync(vsix, join(evidence, artifactName));
+        copyFileSync(builtVsix, vsix);
+        report.static = { ...(await verifyVsix(target, vsix)), sha, artifactName };
         native = await npm("installed", ["run", "test:vsix", "--", target, vsix], linux);
         if (native) {
-            const installed = JSON.parse(readFileSync(join(evidence, "installed/installed.json"), "utf8"));
-            native = installed.sha === sha && installed.vsixSha256 === report.static.sha256
-                && installed.os === process.platform && installed.cpu === process.arch;
-            report.installedEvidence = native ? "pass" : "fail";
+            native = matchesEvidence("installedEvidence", "installed/installed.json", installed =>
+                installed.vsixSha256 === report.static.sha256
+                && installed.vsixFile === artifactName && installed.edit === "pass" && installed.undo === "pass"
+                && installed.os === process.platform && installed.cpu === process.arch);
         }
     } else {
         notVerified("installed", "A statically verified VSIX is required");
     }
-    if (runner === "windows-2025" && build) {
-        await npm("performance", ["run", "test:performance"]);
-    }
+    const performance = runner !== "windows-2025" || (build && await npm("performance", ["run", "test:performance"])
+        && matchesEvidence("performanceEvidence", "performance/performance.json", result => result.failed.length === 0));
     report.lockfiles = sameInputs() ? "pass" : "fail";
     const failed = !build || !unit || !integration || !packaged || !native || report.lockfiles !== "pass"
-        || report.commands.performance?.status === "fail";
-    report.distribution = failed ? "fail" : linux && process.env.GITHUB_ACTIONS === "true" ? "pass" : "not-verified";
+        || !performance;
+    report.automatedVerification = failed ? "fail" : "pass";
     process.exitCode = failed ? 1 : 0;
 } catch (error) {
-    report.distribution = "fail";
+    report.automatedVerification = "fail";
     report.error = error instanceof Error ? error.message : String(error);
     console.error(error);
     process.exitCode = 1;

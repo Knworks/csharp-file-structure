@@ -1,6 +1,6 @@
 # MVPの配布前検証
 
-対応する検証IDは [実装への引き継ぎ](05_implementation_readiness.md) の G1〜G5。GitHub Actions の `Verify MVP` が対応 OS・CPU ごとに実行される。成果物名は `mvp-<target>-<SHA>` で、`result.json` にコミット、OS・CPU、ランナー、版、コマンドと終了結果を記録する。同じフォルダーに VSIX、静的検査の SHA-256、統合ログ、該当する性能測定値が入る。[GitHub のホスト型ランナー](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+対応する検証IDは [実装への引き継ぎ](05_implementation_readiness.md) の G1〜G5。GitHub Actions の `Verify MVP` は PR の head コミットを完全 SHA でチェックアウトする。手動起動では選択したコミットを使う。成果物名は `mvp-<target>-<SHA>` で、`result.json` とインストールに使う VSIX のファイル名にも同じ完全 SHA を記録する。ローカルでの出力先は `out/verification/<target>/<SHA>/`。同じフォルダーに静的検査の SHA-256、統合ログ、該当する性能測定値が入る。[GitHub のホスト型ランナー](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
 ## 自動検証
 
@@ -38,7 +38,7 @@ G5 は `windows-2025` 上で Release の `npm run build` の後に `npm run test
 
 対象 VSIX と自動検証の `result.json` で SHA と SHA-256 を照合する。手動で確認した実機、OS・CPU、VS Code、支援技術の版、結果、日時、担当者を記録する。対象ランナーを起動できない場合は「未検証」と記録し、上表と同じネイティブ環境で再実行する。
 
-1. Windows 11 x64 実機で `npm run test:vsix -- win32-x64 <vsix>` を実行し、隔離した VS Code 1.148.0 で製品ビューと同梱 Analyzer が起動することを確認する。
+1. Windows 11 x64 実機で `npm run test:vsix -- win32-x64 <vsix>` を実行し、隔離した VS Code 1.148.0 で製品ビューと同梱 Analyzer の起動、移動による全文の変化、Undo 後の復元を確認する。
 2. NVDA（Windows）、VoiceOver（macOS）、Orca（Linux）をそれぞれ起動する。空の隔離プロファイルへ対象 VSIX をインストールし、宣言を複数持つ C#、要素を複数持つ XAML・XML を開く。長いメソッド名または要素名を含める。
 3. サイドバー幅を 240 と 400 CSS px に調整し、明・暗・高コントラストで繰り返す。キーボードでツールバー、検索、ツリーへ移動する。操作名、無効理由、対象名と種別、選択と展開状態の読み上げ、フォーカス表示、長い行の表示を確認する。
 4. ツリーで項目を選び、ツールバーから上下移動を実行する。確認ダイアログでファイル名・対象件数・警告・取消を認識できることと、キーボードで取消できることを確認する。取消後は元の操作にフォーカスが戻り、文書が変わらないことを確認する。
@@ -53,5 +53,7 @@ G5 は `windows-2025` 上で Release の `npm run build` の後に `npm run test
 | Windows/macOS 実クリップボード（対象ごとに記録） | | | | 未検証 |
 
 ## 配布判定
+
+CI の `automatedVerification` は自動試験の合否を表し、`distribution` は常に `not-verified` を記録する。配布担当者は別途、対象ごとの実機記録にある完全 SHA と VSIX の SHA-256、必須の実機結果、支援技術の版を確認して最終判定を記録する。記録が足りない対象は未検証とする。
 
 同じ SHA・VSIX で静的検査、ネイティブ起動、および対象の G3 が合格し、該当する手動検証の結果が揃った対象を配布できる。Windows x64 は G5 の規定環境での合格と Windows 11 x64 での実機起動を確認する。クロス生成と WSL の結果はネイティブ判定から除く。結果が失敗または未検証の場合は、失敗箇所や環境制約と再実行時の SHA・結果を記録する。Marketplace 公開と一般公開に必要な署名の手続きは配布担当者が行う。
