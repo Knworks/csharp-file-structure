@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
-import type { Frame, Page } from "playwright-core";
+import type { Browser, Frame, Page } from "playwright-core";
 import * as vscode from "vscode";
 import { showStructureCommandId } from "../../../src/identifiers";
 import type { DocumentSnapshot, EditRequest } from "../../../src/models/analysis";
@@ -141,30 +141,14 @@ const code = [
 ].join("\n");
 
 export async function verifyView(probe: ReturnType<typeof observeView>): Promise<void> {
-    const portPath = process.env.CSHARP_FILE_STRUCTURE_CDP_PORT_FILE;
     const root = process.env.CSHARP_FILE_STRUCTURE_PROFILE_ROOT;
     const settingsPath = process.env.CSHARP_FILE_STRUCTURE_TEST_SETTINGS;
-    assert.ok(portPath && root && settingsPath);
-    const port = await until(() => {
-        try { return readFileSync(portPath, "utf8"); } catch { return undefined; }
-    }, "test-only loopback CDP endpoint");
-    assert.match(port, /^\d+$/);
-    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    assert.ok(root && settingsPath);
+    const browser = await connectToWorkbench();
     try {
         const codeEditor = await showFile(root, "VeryLongFileNameThatMustKeepItsSuffixVisibleInTheStructureView.cs", code);
         await vscode.commands.executeCommand(showStructureCommandId);
-        const [page, frame] = await until(async () => {
-            for (const context of browser.contexts()) {
-                for (const page of context.pages()) {
-                    for (const frame of page.frames()) {
-                        if (await frame.locator("#tree[aria-multiselectable=true]").count().catch(() => 0) === 1) {
-                            return [page, frame] as const;
-                        }
-                    }
-                }
-            }
-            return undefined;
-        }, "the product Webview frame");
+        const [page, frame] = await findStructureView(browser);
         if (process.env.CSHARP_FILE_STRUCTURE_TEST_RESTRICTED === "yes") {
             await verifyUntrustedSchema(page, frame, probe);
             return;
@@ -194,6 +178,33 @@ export async function verifyView(probe: ReturnType<typeof observeView>): Promise
     } finally {
         await browser.close();
     }
+}
+
+/** Connects to the loopback endpoint created by the isolated test launcher. */
+export async function connectToWorkbench(): Promise<Browser> {
+    const portPath = process.env.CSHARP_FILE_STRUCTURE_CDP_PORT_FILE;
+    assert.ok(portPath);
+    const port = await until(() => {
+        try { return readFileSync(portPath, "utf8"); } catch { return undefined; }
+    }, "test-only loopback CDP endpoint");
+    assert.match(port, /^\d+$/);
+    return chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+}
+
+/** Finds the product Webview in the test workbench. */
+export async function findStructureView(browser: Browser): Promise<readonly [Page, Frame]> {
+    return until(async () => {
+        for (const context of browser.contexts()) {
+            for (const page of context.pages()) {
+                for (const frame of page.frames()) {
+                    if (await frame.locator("#tree[aria-multiselectable=true]").count().catch(() => 0) === 1) {
+                        return [page, frame] as const;
+                    }
+                }
+            }
+        }
+        return undefined;
+    }, "the product Webview frame");
 }
 
 async function verifyUntrustedSchema(page: Page, frame: Frame, probe: ReturnType<typeof observeView>): Promise<void> {
@@ -265,7 +276,7 @@ async function verifyEditing(page: Page, frame: Frame, root: string, probe: Retu
         assert.equal(document.version, initialVersion + 1);
         assert.equal(document.isDirty, true);
         await expectAttribute(first, "aria-selected", "true");
-        await editorUndoRedo(editor, original, moved);
+        await editorUndoRedo(page, editor, original, moved);
         await vscode.commands.executeCommand("undo");
         await until(() => document.getText() === original, "original after the edit fixture undo");
 
@@ -360,7 +371,7 @@ async function verifyEditing(page: Page, frame: Frame, root: string, probe: Retu
         await expectAttribute(unwrap, "aria-disabled", "false");
         await unwrap.press("Enter");
         await until(() => document.getText() === original, "unwrapped editor text");
-        await editorUndoRedo(editor, wrapped, original);
+        await editorUndoRedo(page, editor, wrapped, original);
         await vscode.commands.executeCommand("undo");
         await until(() => document.getText() === wrapped, "undo of unwrap");
         await vscode.commands.executeCommand("undo");
@@ -517,16 +528,25 @@ async function verifyClearedEditStatus(page: Page, frame: Frame, root: string): 
     console.log("G3-D R2: target:null Host messages and Webview cleared after refusal and apply failure.");
 }
 
-async function confirmMove(page: Page): Promise<void> {
+export async function confirmMove(page: Page): Promise<void> {
     await page.locator(".monaco-dialog-box").getByRole("button", { name: "移動する" }).click({ timeout: 8_000 });
 }
 
-async function editorUndoRedo(editor: vscode.TextEditor, before: string, after: string): Promise<void> {
+/** Gives the Undo and Redo commands to the source editor after a Webview interaction. */
+export async function focusSourceEditor(page: Page): Promise<void> {
+    await page.locator(".editor-instance .view-line:visible").first().click({ timeout: 10_000 });
+    await page.waitForFunction(() => Boolean(document.activeElement?.closest(".editor-instance")),
+        undefined, { timeout: 10_000 });
+}
+
+async function editorUndoRedo(page: Page, editor: vscode.TextEditor, before: string, after: string): Promise<void> {
     const version = editor.document.version;
     await vscode.window.showTextDocument(editor.document);
+    await focusSourceEditor(page);
     await vscode.commands.executeCommand("undo");
     await until(() => editor.document.getText() === before, "single editor Undo");
     assert.ok(editor.document.version > version);
+    await focusSourceEditor(page);
     await vscode.commands.executeCommand("redo");
     await until(() => editor.document.getText() === after, "editor Redo");
 }
@@ -822,6 +842,8 @@ async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<Fram
     const parent = frame.parentFrame();
     assert.ok(parent);
     const theme = vscode.workspace.getConfiguration("workbench");
+    const profile = process.env.CSHARP_FILE_STRUCTURE_PROFILE_ROOT;
+    const completed: { theme: string; width: number; status: string }[] = [];
     const themes = [["Light Modern", "vscode-light"], ["Dark Modern", "vscode-dark"],
         ["Default High Contrast", "vscode-high-contrast"]] as const;
     await expectAttribute(frame.getByRole("tree"), "aria-disabled", "false");
@@ -885,10 +907,49 @@ async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<Fram
             await expectAttribute(longRow, "aria-level", "2");
             await expectAttribute(longRow, "aria-selected", "false");
             await expectAttribute(item(frame, "Class Demo"), "aria-expanded", "true");
-            await longRow.press("Home");
+            const gamma = item(frame, "Method Gamma() void");
+            await page.keyboard.press("ArrowUp");
+            await expectFocused(gamma);
+            await page.keyboard.press("Space");
+            await expectAttribute(gamma, "aria-selected", "true");
+            await page.keyboard.press("Shift+Tab");
+            await expectFocused(search);
+            await page.keyboard.press("Shift+Tab");
+            await expectFocused(move);
+            await expectAttribute(move, "aria-disabled", "false");
+
+            const beforeCancel = editor.document.version;
+            await page.keyboard.press("Enter");
+            const dialog = page.locator(".monaco-dialog-box");
+            const confirm = dialog.getByRole("button", { name: "移動する", exact: true });
+            const cancel = dialog.getByRole("button", { name: /^(Cancel|キャンセル)$/ });
+            await confirm.waitFor({ timeout: 8_000 });
+            assert.match(await dialog.innerText(), /選択1件を上へ移動しますか/);
+            assert.match(await dialog.innerText(), /宣言順が変わります/);
+            for (let tab = 0; tab < 6 && !await cancel.evaluate(node => node === document.activeElement); tab++) {
+                await page.keyboard.press("Tab");
+            }
+            await expectFocused(cancel);
+            await page.keyboard.press("Enter");
+            await dialog.waitFor({ state: "hidden" });
+            await expectFocused(move);
+            assert.equal(editor.document.version, beforeCancel);
+            await page.keyboard.press("Tab");
+            await expectFocused(search);
+            await page.keyboard.press("Tab");
+            await expectFocused(gamma);
+            await page.keyboard.press("Space");
+            await expectAttribute(gamma, "aria-selected", "false");
+            await page.keyboard.press("Home");
             await expectFocused(item(frame, "Class Demo"));
             assert.match(editor.document.getText(), /VeryLongSignature/);
-            console.log(`G3-F: ${className}, ${width}px, ${measurement.bodyBackground}, toolbar/Tab/tree/ARIA/focus/truncation/font verified.`);
+            completed.push({ theme: name, width, status: "pass" });
+            if (profile) {
+                await writeFile(join(profile, "g3-f.json"), JSON.stringify({
+                    sha: process.env.CSHARP_FILE_STRUCTURE_SHA, cases: completed, status: completed.length === 6 ? "pass" : "incomplete",
+                }, null, 2));
+            }
+            console.log(`G3-F: ${className}, ${width}px, toolbar, search, tree, confirmation, cancellation and focus verified.`);
         }
     }
     const root = item(frame, "Class Demo");

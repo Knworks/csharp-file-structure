@@ -1,13 +1,35 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { buildLaunchArguments, runWithoutShell } from "../integration/launchArguments";
+import { buildLaunchArguments, macVsCodeExecutable, runWithoutShell } from "../integration/launchArguments";
 
 // Characters that cmd.exe expands or splits on, all legal in Windows directory names.
 const hostileName = "cfs probe %CFS_PROBE_VAR% & ^ !x! 'q'";
 const recordArgvScript = "require('node:fs').writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)))";
+
+describe("macVsCodeExecutable", () => {
+    it("resolves Code from the bundle even when the downloader still returns Electron", () => {
+        const root = mkdtempSync(join(tmpdir(), "cfs-mac-layout-"));
+        try {
+            const contents = join(root, "Visual Studio Code.app", "Contents");
+            const directory = join(contents, "MacOS");
+            mkdirSync(directory, { recursive: true });
+            const executable = join(directory, "Code");
+            writeFileSync(executable, "test fixture", { mode: 0o755 });
+            const hint = join(directory, "Electron");
+            assert.equal(macVsCodeExecutable(hint, plist => {
+                assert.equal(plist, join(contents, "Info.plist"));
+                return "Code";
+            }), executable);
+            assert.throws(() => macVsCodeExecutable(hint, () => "../Code"), /invalid CFBundleExecutable/);
+            assert.throws(() => macVsCodeExecutable(hint, () => "Electron"), { code: "ENOENT" });
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
 
 describe("buildLaunchArguments", () => {
     it("keeps every path as the value of exactly one argument", () => {

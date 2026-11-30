@@ -1,4 +1,23 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { accessSync, constants } from "node:fs";
+import { basename, dirname, join } from "node:path";
+
+/** Resolves the executable declared by the downloaded macOS app, including binary plists. */
+export function macVsCodeExecutable(downloadHint: string, readExecutable = (plist: string): string =>
+    execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleExecutable", plist], { encoding: "utf8" }).trim()): string {
+    const macOs = dirname(downloadHint);
+    const contents = dirname(macOs);
+    if (basename(macOs) !== "MacOS" || basename(contents) !== "Contents" || !dirname(contents).endsWith(".app")) {
+        throw new Error(`Unexpected macOS VS Code bundle path: ${downloadHint}`);
+    }
+    const name = readExecutable(join(contents, "Info.plist"));
+    if (!name || name === "." || name === ".." || /[/\\\u0000]/.test(name)) {
+        throw new Error("The VS Code bundle declares an invalid CFBundleExecutable.");
+    }
+    const executable = join(macOs, name);
+    accessSync(executable, constants.X_OK);
+    return executable;
+}
 
 export interface VSCodeLaunchPaths {
     extensionDevelopmentPath: string;

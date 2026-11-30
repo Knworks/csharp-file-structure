@@ -32,6 +32,14 @@
     "workspace"
   ],
   "main": "./dist/host/extension.js",
+  "files": [
+    "LICENSE.txt",
+    "dist/host/",
+    "dist/webview/",
+    "bin/analyzer/",
+    "licenses/",
+    "resources/activitybar.svg"
+  ],
   "contributes": {
     "configuration": {
       "title": "C# File Structure",
@@ -90,14 +98,25 @@
     "build:analyzer": "dotnet restore analyzer/StructureAnalyzer/StructureAnalyzer.csproj --locked-mode && dotnet build analyzer/StructureAnalyzer/StructureAnalyzer.csproj --configuration Release --no-restore --output bin/analyzer",
     "build:tests": "tsc --project tsconfig.test.json",
     "test": "npm run build:tests && node --test \"out/tests/unit/**/*.test.js\"",
-    "test:integration": "npm run build:host && npm run build:webview && npm run build:tests && node out/tests/integration/runTests.js"
+    "test:integration": "npm run build:host && npm run build:webview && npm run build:tests && node out/tests/integration/runTests.js",
+    "package": "node scripts/package-vsix.mjs",
+    "test:vsix": "npm run build:tests && node out/tests/integration/runTests.js --vsix",
+    "test:performance": "npm run build:tests && node out/tests/integration/runTests.js --performance",
+    "verify:target": "node scripts/verify-target.mjs"
   },
   "devDependencies": {
     "@types/node": "22.15.3",
     "@types/vscode": "1.146.0",
     "@vscode/codicons": "0.0.45",
     "@vscode/test-electron": "2.5.2",
+    "@vscode/vsce": "4.0.0",
     "playwright-core": "1.65.1",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "yauzl": "3.4.0"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "11.0.1"
+    }
   }
 }

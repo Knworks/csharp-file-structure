@@ -55,7 +55,8 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
             && ((await fs.stat(dirname(authority))).mode & 0o077) === 0,
         "Clipboard isolation unavailable: expected private X11 authorization.");
     }
-    const folder = await fs.mkdtemp(join(root, "export-"));
+    // The publisher resolves the directory before linking. The launcher root can be a Windows 8.3 alias.
+    const folder = await fs.realpath(await fs.mkdtemp(join(root, "export-")));
     const sourcePath = join(folder, filename);
     await fs.writeFile(sourcePath, source, "utf8");
     const sourceDocument = await vscode.workspace.openTextDocument(vscode.Uri.file(sourcePath));
@@ -202,9 +203,11 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
         const staleDuringWrite = join(folder, "stale-during-write.txt");
         let failWrite = false;
         let changeFilterAfterWrite = false;
+        let competitorCreated = false;
         originalFs.link = async (from, to) => {
             if (!relative(race, String(to))) {
                 await runProcess(node, ["-e", 'require("node:fs").writeFileSync(process.argv[1], "competing file", { flag: "wx" })', race]);
+                competitorCreated = true;
             }
             if (!relative(unsupported, String(to))) {
                 throw Object.assign(new Error("simulated unsupported hard link"), { code: "ENOTSUP" });
@@ -231,6 +234,7 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
             await begin("保存", "TEXT");
             await savePath(race);
             await status("保存中に同じ名前のファイルが作成されました。別の名前を選んでください");
+            assert.equal(competitorCreated, true, "The independent competitor must create the canonical destination before link");
             assert.equal(await fs.readFile(race, "utf8"), "competing file");
             changeFilterAfterWrite = true;
             await begin("保存", "TEXT");
