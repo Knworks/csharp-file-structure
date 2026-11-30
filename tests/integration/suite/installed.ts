@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 import type { ExtensionApi } from "../../../src/extension";
 import { extensionId, showStructureCommandId } from "../../../src/identifiers";
 import { waitForAnalysis } from "./index";
-import { confirmMove, connectToWorkbench, findStructureView } from "./viewProbe";
+import { confirmMove, connectToWorkbench, findStructureView, focusSourceEditor } from "./viewProbe";
 
 const before = "class InstalledAnalyzer {\n    void NativeMethod() {}\n    void NextMethod() {}\n}\n";
 const after = "class InstalledAnalyzer {\n    void NextMethod() {}\n    void NativeMethod() {}\n}\n";
@@ -71,9 +71,7 @@ export async function run(): Promise<void> {
         assert.equal(document.getText(), after);
         assert.deepEqual(applied.roots[0]?.children.map(node => node.name), ["NextMethod", "NativeMethod"]);
         const appliedVersion = document.version;
-        await page.locator(".editor-instance .view-line:visible").first().click({ timeout: 10_000 });
-        await page.waitForFunction(() => Boolean(window.document.activeElement?.closest(".editor-instance")),
-            undefined, { timeout: 10_000 });
+        await focusSourceEditor(page);
         await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
         const restored = await analyze("Installed Undo", appliedVersion + 1);
         assert.equal(document.getText(), before);

@@ -276,7 +276,7 @@ async function verifyEditing(page: Page, frame: Frame, root: string, probe: Retu
         assert.equal(document.version, initialVersion + 1);
         assert.equal(document.isDirty, true);
         await expectAttribute(first, "aria-selected", "true");
-        await editorUndoRedo(editor, original, moved);
+        await editorUndoRedo(page, editor, original, moved);
         await vscode.commands.executeCommand("undo");
         await until(() => document.getText() === original, "original after the edit fixture undo");
 
@@ -371,7 +371,7 @@ async function verifyEditing(page: Page, frame: Frame, root: string, probe: Retu
         await expectAttribute(unwrap, "aria-disabled", "false");
         await unwrap.press("Enter");
         await until(() => document.getText() === original, "unwrapped editor text");
-        await editorUndoRedo(editor, wrapped, original);
+        await editorUndoRedo(page, editor, wrapped, original);
         await vscode.commands.executeCommand("undo");
         await until(() => document.getText() === wrapped, "undo of unwrap");
         await vscode.commands.executeCommand("undo");
@@ -532,12 +532,21 @@ export async function confirmMove(page: Page): Promise<void> {
     await page.locator(".monaco-dialog-box").getByRole("button", { name: "移動する" }).click({ timeout: 8_000 });
 }
 
-async function editorUndoRedo(editor: vscode.TextEditor, before: string, after: string): Promise<void> {
+/** Gives the Undo and Redo commands to the source editor after a Webview interaction. */
+export async function focusSourceEditor(page: Page): Promise<void> {
+    await page.locator(".editor-instance .view-line:visible").first().click({ timeout: 10_000 });
+    await page.waitForFunction(() => Boolean(document.activeElement?.closest(".editor-instance")),
+        undefined, { timeout: 10_000 });
+}
+
+async function editorUndoRedo(page: Page, editor: vscode.TextEditor, before: string, after: string): Promise<void> {
     const version = editor.document.version;
     await vscode.window.showTextDocument(editor.document);
+    await focusSourceEditor(page);
     await vscode.commands.executeCommand("undo");
     await until(() => editor.document.getText() === before, "single editor Undo");
     assert.ok(editor.document.version > version);
+    await focusSourceEditor(page);
     await vscode.commands.executeCommand("redo");
     await until(() => editor.document.getText() === after, "editor Redo");
 }
