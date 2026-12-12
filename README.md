@@ -2,58 +2,56 @@
 
 ## 🏷️ Overview
 
-C# File Structure is a VS Code extension in early development. It helps you explore the active C#, XAML, or XML file, navigate its structure, and edit C# regions from a single view.
+C# File Structure adds a searchable sidebar for the C#, XAML, or XML file you are editing in Visual Studio Code. See how declarations and elements are nested, jump to their source, and organize C# members with `#region` blocks.
+
+![VS Code showing the structure of OrderSummary.cs on the left and the selected CalculateTotal method in the editor on the right](docs/images/overview.png)
 
 ## 🚀 Quick Start
 
-The extension is currently in the design phase. Installation instructions will be available with the first release.
+Use desktop VS Code 1.148.0 or later. Each VSIX includes the analyzer and its .NET runtime, so you can use the extension without installing .NET or a separate C# extension.
 
-<!-- TODO: Add verified installation and startup steps when the extension is available. -->
+1. On [GitHub Releases](https://github.com/Knworks/csharp-file-structure/releases), choose a VSIX published for your operating system and CPU.
+2. In the Command Palette, run **Extensions: Install from VSIX...** and select the downloaded file.
+3. Open a `.cs`, `.xaml`, or `.xml` file and select **C# File Structure** in the Activity Bar. The tree appears beside the editor.
 
-## 🛠️ Development
+| Desktop platform | x64 VSIX target | Arm64 VSIX target |
+| --- | --- | --- |
+| Windows 11 | `win32-x64` | `win32-arm64` |
+| macOS 15 | `darwin-x64` | `darwin-arm64` |
+| Ubuntu 24.04 LTS | `linux-x64` | `linux-arm64` |
 
-Use Node.js 24.24.0, npm 12.2.3, and .NET SDK 10.0.404 (pinned by `package.json` and `global.json`). After running `npm ci`, press F5 in VS Code to build and open the Extension Development Host. `npm test` and `npm run test:integration` also run their own TypeScript builds.
-
-```sh
-npm ci
-npm run build
-npm test
-npm run test:integration
-```
-
-`npm run test:integration` downloads VS Code 1.148.0 into `.vscode-test/` and runs it with a temporary profile.
+Available packages are listed on each release. VS Code for the Web, Remote windows, and Alpine Linux are outside the supported desktop targets. For building from source, see the [build and verification guide](docs/06_release_verification.md).
 
 ## ✨ Features
 
-The first release is planned to include the following features.
-
-- Browse and search a structure tree for the active file, then jump to a declaration or element in the editor.
-- Select the previous or next visible item, including in filtered results and read-only files. Auto Navigate reveals its source location.
-- Create or remove C# `#region` blocks.
-- Export the filtered tree to a file or copy it to the clipboard as plain text, XML, or HTML.
-
-See the [requirements](docs/01_requirements.md) and [architecture](docs/02_architecture.md) for the planned behavior and design.
+- **Browse the active file.** See C# declarations and regions or nested XAML and XML elements, including unsaved changes.
+- **Search and navigate.** Use **Search structure** to find an item. Click a row or use **Previous Item** and **Next Item** to step through visible results. **Auto Navigate** reveals the selected item in the editor.
+- **Manage C# regions.** Use **Wrap in Region** for one member or consecutive members under the same parent. Select a region and use **Unwrap Region** to remove its directives while keeping its contents. Clear the search before editing regions.
+- **Export structure.** Use **Export…** to save or copy the current search results as plain text, XML, or HTML. With the search cleared, export the full tree.
 
 ## 🪟 Views
 
-The Structure view displays the active file as a tree of C# declarations and regions or XAML and XML elements. All branches start expanded when a file is first shown. The extension interface is in English, and source names are displayed as written.
+The **C# File Structure** view follows the active editor. All branches start expanded when a file first appears. Use **Expand All** and **Collapse All** in the toolbar to change the level of detail. The interface is in English, and names from your source appear as written.
+
+## ⌨️ Commands
+
+| Command Palette command | Action |
+| --- | --- |
+| **C# File Structure: Show Structure** | Open the sidebar and focus the Structure view. |
 
 ## ⚙️ Settings
 
-Use `csharpFileStructure.showRegionFrames` to show or hide region frames. Frames are disabled by default.
+In VS Code Settings, search for `@ext:knworks.csharp-file-structure` to see the extension's settings.
 
-In the Structure view, open **Color Settings** from the toolbar. Select an item and use the color swatch to open the color picker. Use **Reset to Theme Color** to clear the override. To enter a hex value directly, search for `@ext:knworks.csharp-file-structure colors` in VS Code's Settings editor. Both controls update the same user settings.
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `csharpFileStructure.autoNavigate` | On | Reveal the source when you click a row or use **Previous Item** or **Next Item**. |
+| `csharpFileStructure.showRegionFrames` | Off | Draw a frame around each C# region and its visible contents. |
+| `csharpFileStructure.colors.*` | Theme colors | Customize symbol icons, region names and borders, names and signatures, and return types or other trailing details. |
 
-| Setting | Applies to |
-| --- | --- |
-| Colors: Icon Foreground | Default symbol icons |
-| Colors: Field Icon Foreground | Field and constant icons |
-| Colors: Property Icon Foreground | Property and indexer icons |
-| Colors: Method Icon Foreground | Method and related icons |
-| Colors: Region Foreground | Region names |
-| Colors: Name Foreground | Names and signatures |
-| Colors: Type Foreground | Return types and other trailing details |
-| Colors: Region Border | Region frames |
+For a visual color picker, open **Color Settings** in the view toolbar, select a target, and click the color swatch. Use **Reset to Theme Color** to clear its override. You can also enter a hex value in VS Code Settings.
+
+![The Color Settings dialog with a target selector, color swatch, and Reset to Theme Color button](docs/images/color-settings.png)
 
 ## 📜 Licence
 

@@ -2,6 +2,10 @@
 
 対応する検証IDは [実装への引き継ぎ](05_implementation_readiness.md) の G1〜G5。GitHub Actions の `Verify MVP` は PR の head コミットを完全 SHA でチェックアウトする。手動起動では選択したコミットを使う。成果物名は `mvp-<target>-<SHA>` で、`result.json` とインストールに使う VSIX のファイル名にも同じ完全 SHA を記録する。ローカルでの出力先は `out/verification/<target>/<SHA>/`。同じフォルダーに静的検査の SHA-256、統合ログ、該当する性能測定値が入る。[GitHub のホスト型ランナー](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
+## ローカル開発
+
+`package.json` と `global.json` で指定する Node.js、npm、.NET SDK を用意し、`npm ci` を実行する。リポジトリを VS Code で開いて F5 を押すと、事前ビルド後に Extension Development Host が起動する。C#・XAML・XML ファイルを開き、アクティビティバーの「C# File Structure」で構造を確認する。
+
 ## 自動検証
 
 | VSIX対象 | ネイティブランナー | 回帰・配布確認 |
@@ -53,6 +57,8 @@ G5 は `windows-2025` 上で Release の `npm run build` の後に `npm run test
 | Windows/macOS 実クリップボード（対象ごとに記録） | | | | 未検証 |
 
 ## 配布判定
+
+README のスクリーンショットは `docs/images/` に置く。VSIX 内の README ではリンクが GitHub 上の画像 URL に変換されるため、配布前に既定ブランチへ反映し、拡張機能の詳細画面で画像が表示されることを確認する。
 
 CI の `automatedVerification` は自動試験の合否を表し、`distribution` は常に `not-verified` を記録する。配布担当者は別途、対象ごとの実機記録にある完全 SHA と VSIX の SHA-256、必須の実機結果、支援技術の版を確認して最終判定を記録する。記録が足りない対象は未検証とする。
 
