@@ -22,6 +22,8 @@ function isTreeKey(value: unknown): value is TreeKey {
 }
 
 const editActions: readonly EditAction[] = ["wrapRegion", "unwrapRegion"];
+const colorNames = ["iconForeground", "fieldIconForeground", "propertyIconForeground", "methodIconForeground",
+    "regionForeground", "nameForeground", "typeForeground", "regionBorder"] as const;
 const staleEdit = "文書または選択が変更されたため、編集しませんでした。現在の構造で選び直してください";
 const failedEdit = "編集を適用できませんでした。構造を更新します";
 const readonlyEdit = "読み取り専用のため、変更を適用できません";
@@ -210,8 +212,14 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             if (this.exporting && !reasons.export) {
                 reasons.export = "出力処理中です";
             }
-            const showRegionFrames = vscode.workspace.getConfiguration("csharpFileStructure").get<boolean>("showRegionFrames", false);
-            const message: HostMessage = { type, state: { ...state, reasons }, showRegionFrames, finishedAction,
+            const settings = vscode.workspace.getConfiguration("csharpFileStructure");
+            const showRegionFrames = settings.get<boolean>("showRegionFrames", false);
+            const configuredColors = settings.get<Record<string, unknown>>("colors");
+            const colors = Object.fromEntries(colorNames.map(name => {
+                const color = configuredColors?.[name];
+                return [name, typeof color === "string" && /^#[0-9a-f]{6}$/iu.test(color) ? color : ""];
+            }));
+            const message: HostMessage = { type, state: { ...state, reasons }, showRegionFrames, colors, finishedAction,
                 editStatus: uri !== undefined && this.statusUri === uri ? this.editStatus : "" };
             void this.view.webview.postMessage(message);
         }

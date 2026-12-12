@@ -55,7 +55,71 @@
           "default": false,
           "scope": "application",
           "description": "Draw an outline around each region and its visible contents in the structure view."
-        }
+        },
+          "csharpFileStructure.colors.iconForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Default symbol icon color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.fieldIconForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Field and constant icon color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.propertyIconForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Property and indexer icon color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.methodIconForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Method, constructor, destructor, and operator icon color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.regionForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Region name color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.nameForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Symbol name and signature color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.typeForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Return type and other trailing detail color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.regionBorder": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Region frame border color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          }
       }
     },
     "colors": [

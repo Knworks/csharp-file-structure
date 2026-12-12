@@ -118,7 +118,7 @@ button[aria-pressed="true"] { background: var(--vscode-toolbar-activeBackground)
     position: absolute;
     inset-block: 0 1px;
     inset-inline: calc(var(--row-indent) - 4px) 4px;
-    border: 1px solid var(--vscode-csharpFileStructure-regionBorder, var(--vscode-panel-border));
+    border: 1px solid var(--structure-regionBorder, var(--vscode-csharpFileStructure-regionBorder, var(--vscode-panel-border)));
     pointer-events: none;
     content: "";
 }
@@ -129,18 +129,29 @@ button[aria-pressed="true"] { background: var(--vscode-toolbar-activeBackground)
 .row-text {
     min-width: 0;
     overflow: hidden;
-    color: var(--vscode-csharpFileStructure-nameForeground, inherit);
+    color: var(--structure-nameForeground, var(--vscode-csharpFileStructure-nameForeground, inherit));
     text-overflow: ellipsis;
 }
-.row-detail { margin-inline-start: 6px; color: var(--vscode-csharpFileStructure-typeForeground, var(--vscode-descriptionForeground)); }
-.row > .kind-icon { color: var(--vscode-csharpFileStructure-iconForeground, inherit); }
+.row-detail {
+    margin-inline-start: 6px;
+    color: var(--structure-typeForeground, var(--vscode-csharpFileStructure-typeForeground, var(--vscode-descriptionForeground)));
+}
+.row > .kind-icon { color: var(--structure-iconForeground, var(--vscode-csharpFileStructure-iconForeground, inherit)); }
 .row > .codicon-symbol-field,
-.row > .codicon-symbol-constant { color: var(--vscode-csharpFileStructure-fieldIconForeground, inherit); }
-.row > .codicon-symbol-property { color: var(--vscode-csharpFileStructure-propertyIconForeground, inherit); }
+.row > .codicon-symbol-constant {
+    color: var(--structure-fieldIconForeground, var(--vscode-csharpFileStructure-fieldIconForeground, inherit));
+}
+.row > .codicon-symbol-property {
+    color: var(--structure-propertyIconForeground, var(--vscode-csharpFileStructure-propertyIconForeground, inherit));
+}
 .row > .codicon-symbol-method,
 .row > .codicon-symbol-function,
-.row > .codicon-symbol-operator { color: var(--vscode-csharpFileStructure-methodIconForeground, inherit); }
-.region > .row .row-text { color: var(--vscode-csharpFileStructure-regionForeground, inherit); }
+.row > .codicon-symbol-operator {
+    color: var(--structure-methodIconForeground, var(--vscode-csharpFileStructure-methodIconForeground, inherit));
+}
+.region > .row .row-text {
+    color: var(--structure-regionForeground, var(--vscode-csharpFileStructure-regionForeground, inherit));
+}
 .row mark { font-weight: 600; color: var(--vscode-list-highlightForeground); background: transparent; }
 [aria-selected="true"] > .row {
     background: var(--vscode-list-inactiveSelectionBackground);

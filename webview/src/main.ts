@@ -374,8 +374,14 @@ scroller.addEventListener("scroll", () => {
 
 window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
     if (event.data?.type === "state" || event.data?.type === "structure" || event.data?.type === "error") {
-        const { state: next, showRegionFrames, editStatus, finishedAction } = event.data;
+        const { state: next, showRegionFrames, colors, editStatus, finishedAction } = event.data;
         tree.classList.toggle("show-region-frames", showRegionFrames);
+        for (const [name, color] of Object.entries(colors)) {
+            const property = `--structure-${name}`;
+            if (tree.style.getPropertyValue(property) !== color) {
+                tree.style.setProperty(property, color);
+            }
+        }
         render(next);
         showText(element("edit-status"), editStatus ?? "");
         if (finishedAction && dialogFocus === finishedAction) {

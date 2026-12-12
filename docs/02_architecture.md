@@ -265,7 +265,8 @@ Webviewから `ready`、`filter`、`select`、`expand`、`navigate`、`move`、`
 | --- | --- | --- |
 | `csharpFileStructure.autoNavigate` | ユーザー設定、`true` | UI設計書第4章の自動移動だけを切り替える |
 | `csharpFileStructure.showRegionFrames` | ユーザー設定、`false` | 構造ツリーでリージョンとその表示中の子を枠で囲む |
-| `workbench.colorCustomizations` の `csharpFileStructure.*` | VS Codeの配色設定 | 構造ツリーのアイコン、名前、型、リージョン、枠の色を上書きする |
+| `csharpFileStructure.colors.*` | 拡張機能のユーザー設定、空文字 | アイコン、名前、型、リージョン、枠の色を `#RRGGBB` で指定する。Hostは形式が有効な値だけをWebviewに渡す |
+| `workbench.colorCustomizations` の `csharpFileStructure.*` | VS Codeのテーマ配色 | 拡張機能の色が未指定の場合に適用する。未指定ならテーマ種別ごとの既定値を使う |
 
 拡張機能はワークスペースのXSDを読み込まない。非信頼ワークスペースでも構造表示と選択を利用できる。XAMLの実体化やネットワーク取得は行わない。
 

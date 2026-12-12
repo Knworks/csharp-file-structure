@@ -48,6 +48,7 @@ export type HostMessage = {
     readonly type: "state" | "structure" | "error";
     readonly state: ViewState;
     readonly showRegionFrames: boolean;
+    readonly colors: Readonly<Record<string, string>>;
     readonly editStatus?: string;
     readonly finishedAction?: DialogAction;
 };

@@ -155,6 +155,7 @@ export async function verifyView(probe: ReturnType<typeof observeView>): Promise
         }
         try {
             await item(frame, "Class Demo").waitFor();
+            await verifyColorSettings(page, frame, codeEditor.document);
             await verifySearchAndSelection(page, frame, codeEditor, probe);
             await verifyFollowing(frame, root, codeEditor, probe);
             const currentFrame = await verifyLayout(page, codeEditor);
@@ -490,27 +491,31 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     assert.equal(await region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle), "none");
     const settings = vscode.workspace.getConfiguration("csharpFileStructure");
     const preference = settings.inspect<boolean>("showRegionFrames")?.globalValue;
-    const workbench = vscode.workspace.getConfiguration("workbench");
-    const previousColors = workbench.inspect<Record<string, string>>("colorCustomizations")?.globalValue;
     const methodIcon = alpha.locator(".kind-icon");
     const initialIconColor = await methodIcon.evaluate(node => getComputedStyle(node).color);
+    const customColors = [
+        ["colors.methodIconForeground", "#123456"],
+        ["colors.nameForeground", "#234567"],
+        ["colors.typeForeground", "#345678"],
+        ["colors.regionForeground", "#456789"],
+        ["colors.regionBorder", "#56789A"],
+    ] as const;
+    const previousColors = customColors.map(([key]) => settings.inspect<string>(key)?.globalValue);
     try {
         await settings.update("showRegionFrames", true, vscode.ConfigurationTarget.Global);
         await until(() => region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle === "solid"), "region frames enabled");
-        await workbench.update("colorCustomizations", { ...previousColors,
-            "csharpFileStructure.methodIconForeground": "#123456",
-            "csharpFileStructure.nameForeground": "#234567",
-            "csharpFileStructure.typeForeground": "#345678",
-            "csharpFileStructure.regionForeground": "#456789",
-            "csharpFileStructure.regionBorder": "#56789A",
-        }, vscode.ConfigurationTarget.Global);
+        for (const [key, value] of customColors) {
+            await settings.update(key, value, vscode.ConfigurationTarget.Global);
+        }
         await until(() => methodIcon.evaluate(node => getComputedStyle(node).color === "rgb(18, 52, 86)"), "custom icon color");
+        await until(() => region.evaluate(node => getComputedStyle(node, "::after").borderTopColor === "rgb(86, 120, 154)"), "custom region border");
         assert.equal(await alpha.locator(".row-text").evaluate(node => getComputedStyle(node).color), "rgb(35, 69, 103)");
         assert.equal(await alpha.locator(".row-detail").evaluate(node => getComputedStyle(node).color), "rgb(52, 86, 120)");
         assert.equal(await region.locator(":scope > .row .row-text").evaluate(node => getComputedStyle(node).color), "rgb(69, 103, 137)");
-        assert.equal(await region.evaluate(node => getComputedStyle(node, "::after").borderTopColor), "rgb(86, 120, 154)");
     } finally {
-        await workbench.update("colorCustomizations", previousColors, vscode.ConfigurationTarget.Global);
+        for (const [index, [key]] of customColors.entries()) {
+            await settings.update(key, previousColors[index], vscode.ConfigurationTarget.Global);
+        }
         await settings.update("showRegionFrames", preference, vscode.ConfigurationTarget.Global);
     }
     await until(() => region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle === "none"), "region frames restored off");
@@ -599,6 +604,26 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     await toggle.click();
     await expectAttribute(toggle, "aria-pressed", "true");
     console.log("G3-B: native Chromium IME composition/commit, ancestors/descendants/source order, no hidden selection restore, non-contiguous/cross-parent/filter rejection, mouse/keyboard selection and editor focus.");
+}
+
+async function verifyColorSettings(page: Page, frame: Frame, document: vscode.TextDocument): Promise<void> {
+    const key = "colors.methodIconForeground";
+    const readSetting = () => vscode.workspace.getConfiguration("csharpFileStructure").get<string>(key);
+    const icon = item(frame, "Method Alpha() void").locator(".kind-icon");
+    const previous = await icon.evaluate(node => getComputedStyle(node).color);
+    const setInSettings = async (value: string): Promise<void> => {
+        await vscode.commands.executeCommand("workbench.action.openSettings", `@id:csharpFileStructure.${key}`);
+        const field = page.locator(".settings-editor .setting-item input:visible");
+        await field.fill(value);
+        await field.press("Tab");
+        await until(() => readSetting() === value, "color value saved from the Settings editor");
+        await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+        await vscode.window.showTextDocument(document);
+    };
+    await setInSettings("#2468AC");
+    await until(() => icon.evaluate(node => getComputedStyle(node).color === "rgb(36, 104, 172)"), "color applied from the Settings editor");
+    await setInSettings("");
+    await until(async () => await icon.evaluate(node => getComputedStyle(node).color) === previous, "theme color restored from the Settings editor");
 }
 
 async function verifyFollowing(frame: Frame, root: string, editor: vscode.TextEditor,

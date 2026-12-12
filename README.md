@@ -42,18 +42,18 @@ The Structure view displays the active file as a tree of C# declarations and reg
 
 Use `csharpFileStructure.showRegionFrames` to show or hide region frames. Frames are disabled by default.
 
-Set these colors under `workbench.colorCustomizations` in VS Code's `settings.json`.
+Open VS Code's Settings editor and search for `@ext:knworks.csharp-file-structure colors`. Enter a hex color such as `#F180DA` in the desired field. Clear the field to use the current theme color.
 
-| Color ID | Applies to |
+| Setting | Applies to |
 | --- | --- |
-| `csharpFileStructure.iconForeground` | Default symbol icons |
-| `csharpFileStructure.fieldIconForeground` | Field and constant icons |
-| `csharpFileStructure.propertyIconForeground` | Property and indexer icons |
-| `csharpFileStructure.methodIconForeground` | Method and related icons |
-| `csharpFileStructure.regionForeground` | Region names |
-| `csharpFileStructure.nameForeground` | Names and signatures |
-| `csharpFileStructure.typeForeground` | Return types and other trailing details |
-| `csharpFileStructure.regionBorder` | Region frames |
+| Colors: Icon Foreground | Default symbol icons |
+| Colors: Field Icon Foreground | Field and constant icons |
+| Colors: Property Icon Foreground | Property and indexer icons |
+| Colors: Method Icon Foreground | Method and related icons |
+| Colors: Region Foreground | Region names |
+| Colors: Name Foreground | Names and signatures |
+| Colors: Type Foreground | Return types and other trailing details |
+| Colors: Region Border | Region frames |
 
 ## 📜 Licence
 
