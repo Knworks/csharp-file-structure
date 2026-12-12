@@ -14,7 +14,7 @@ import type { SaveStatus } from "../services/exportFile";
 import { StructureService } from "../services/structureService";
 import { exportExtensions, serializeStructure } from "../services/structureExport";
 import type { ExportFormat } from "../services/structureExport";
-import { renderWebviewHtml } from "./webviewHtml";
+import { renderWebviewHtml, viewColorLabels } from "./webviewHtml";
 
 function isTreeKey(value: unknown): value is TreeKey {
     return value === "ArrowUp" || value === "ArrowDown" || value === "ArrowLeft"
@@ -22,8 +22,8 @@ function isTreeKey(value: unknown): value is TreeKey {
 }
 
 const editActions: readonly EditAction[] = ["wrapRegion", "unwrapRegion"];
-const colorNames = ["iconForeground", "fieldIconForeground", "propertyIconForeground", "methodIconForeground",
-    "regionForeground", "nameForeground", "typeForeground", "regionBorder"] as const;
+const colorNames = Object.keys(viewColorLabels);
+const hexColor = /^#[0-9a-f]{6}$/iu;
 const staleEdit = "文書または選択が変更されたため、編集しませんでした。現在の構造で選び直してください";
 const failedEdit = "編集を適用できませんでした。構造を更新します";
 const readonlyEdit = "読み取り専用のため、変更を適用できません";
@@ -217,7 +217,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             const configuredColors = settings.get<Record<string, unknown>>("colors");
             const colors = Object.fromEntries(colorNames.map(name => {
                 const color = configuredColors?.[name];
-                return [name, typeof color === "string" && /^#[0-9a-f]{6}$/iu.test(color) ? color : ""];
+                return [name, typeof color === "string" && hexColor.test(color) ? color : ""];
             }));
             const message: HostMessage = { type, state: { ...state, reasons }, showRegionFrames, colors, finishedAction,
                 editStatus: uri !== undefined && this.statusUri === uri ? this.editStatus : "" };
@@ -266,6 +266,14 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
         }
         if (message.type === "toggleAutoNavigate") {
             void this.toggleAutoNavigate();
+            return;
+        }
+        if (message.type === "setViewColor") {
+            const { name, value } = message;
+            if (typeof name === "string" && colorNames.includes(name)
+                && typeof value === "string" && (value === "" || hexColor.test(value))) {
+                void this.setViewColor(name, value);
+            }
             return;
         }
         const editor = vscode.window.activeTextEditor;
@@ -586,6 +594,17 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
         if (explicit) {
             void vscode.window.showTextDocument(editor.document, { viewColumn: editor.viewColumn, preserveFocus: false })
                 .then(undefined, () => undefined);
+        }
+    }
+
+    private async setViewColor(name: string, value: string): Promise<void> {
+        try {
+            await vscode.workspace.getConfiguration("csharpFileStructure")
+                .update(`colors.${name}`, value || undefined, vscode.ConfigurationTarget.Global);
+        } catch {
+            void vscode.window.showWarningMessage("色の設定を更新できませんでした");
+        } finally {
+            this.publish();
         }
     }
 

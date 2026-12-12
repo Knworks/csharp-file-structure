@@ -18,7 +18,7 @@ VS Codeのサイドバーで、編集中のC#・XAML・XMLファイルの構造�
 C# File Structure
 RelayCommand.cs
 [全展開][全折りたたみ]  [前のアイテムへ移動][次のアイテムへ移動]  [Regionで囲む][Region解除]
-[自動移動] [出力…]
+[自動移動] [出力…] [配色設定]
 [構造を検索                                             ×]
 
 ▾ class RelayCommand
@@ -39,6 +39,7 @@ RelayCommand.cs
 | Regionで囲む／Region解除 | `group-by-ref-type`／`ungroup-by-ref-type` |
 | 自動移動オン／オフ | `go-to-file`／`list-selection` |
 | 出力 | `share` |
+| 配色設定 | `symbol-color` |
 
 行高は24 CSS px、左右余白は8 CSS px、階層インデントは1段12 CSS pxを基本とし、狭幅ではインデントを6段分で止める。フォントは `--vscode-font-family` と `--vscode-font-size`、背景と本文は `--vscode-sideBar-background` と `--vscode-sideBar-foreground`、強調は `--vscode-list-highlightForeground`、選択色とフォーカス枠はVS Codeのリスト色と `--vscode-focusBorder` を使う。明・暗・高コントラストで確認する。色のほかにフォーカス枠、警告アイコン、操作名を使い、背景色だけに意味を持たせない。 [VS CodeのWebview UXガイド](https://code.visualstudio.com/api/ux-guidelines/webviews) [Webviewのテーマ設定](https://code.visualstudio.com/api/extension-guides/webview#theming-webview-content)
 
@@ -65,7 +66,7 @@ RelayCommand.cs
 
 行は「展開マーク、種類アイコン、名前・シグネチャ、補足情報」の順。リージョン名は展開マークの直後に表示する。展開マークの位置を階層でそろえ、子がない行にも同じ位置に余白を設ける。ツリーは原文順に並べ、実在するRegionにだけグループ行を作る。
 
-リージョンの枠は既定でオフ。オンにすると見出しと表示中の子を囲む。`csharpFileStructure.showRegionFrames` で切り替える。種類アイコン、名前・シグネチャ、型・補足情報、リージョン名と枠の色は、VS Codeの設定画面で `@ext:knworks.csharp-file-structure colors` を検索し、各欄に `#RRGGBB` を入力して変更する。空欄にするとテーマの色を使う。
+リージョンの枠は既定でオフ。オンにすると見出しと表示中の子を囲む。`csharpFileStructure.showRegionFrames` で切り替える。種類アイコン、名前・シグネチャ、型・補足情報、リージョン名と枠は、ツールバーの「配色設定」で対象を選び、色見本を押してカラーピッカーから変更する。「テーマ色に戻す」で指定を解除する。VS Codeの設定画面で `@ext:knworks.csharp-file-structure colors` を検索すると、同じ色を `#RRGGBB` で入力できる。
 
 | ノード | 行に表示する情報 | ナビゲーション先 |
 | --- | --- | --- |
@@ -127,6 +128,7 @@ Hostが文書・選択・操作の状態に合わせて操作可否と理由を�
 | Region解除 | 編集共通条件を満たすC#文書で、対応する開始・終了を持つRegionを1件だけ選択する | 「解除するRegionを1件選択してください」 |
 | 自動移動 ON/OFF | ビュー表示中。文書の有無や読み取り専用状態によらず変更可。初期値はONで、`csharpFileStructure.autoNavigate` をVS Codeのユーザー設定に保存する | アイコンと押下状態。ツールチップは「自動移動 ON」または「自動移動 OFF」 |
 | 出力… | 最新の完全なツリーがあり、フィルタ後に1行以上ある。読み取り専用でも利用可 | 「出力できる構造がありません」 |
+| 配色設定 | ビュー表示中。対象ファイルがなくても利用可。閉じたら起点のボタンにフォーカスを戻す | 対象の色が未指定なら「テーマ色に戻す」は無効 |
 
 **編集共通条件**は、最新の完全なツリーがあり、文書が書き込み可能で、検索語が空、編集処理中でなく、現在表示されている有効な選択があること。Region作成・解除に適用し、前後の選択移動には適用しない。
 

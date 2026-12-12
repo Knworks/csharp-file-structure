@@ -57,6 +57,7 @@ export type SelectionMode = "single" | "toggle" | "range";
 export type TreeKey = "ArrowUp" | "ArrowDown" | "Home" | "End" | "ArrowLeft" | "ArrowRight";
 
 export type ViewMessage = { readonly type: "ready" | "toggleAutoNavigate" }
+    | { readonly type: "setViewColor"; readonly name: string; readonly value: string }
     | (ViewTarget & (
         | { readonly type: "retry" }
         | { readonly type: "export"; readonly query: string }

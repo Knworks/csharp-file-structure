@@ -9,6 +9,17 @@ export interface WebviewHtmlOptions {
     readonly iconsUri: string;
 }
 
+export const viewColorLabels = {
+    iconForeground: "既定の種類アイコン",
+    fieldIconForeground: "フィールドと定数のアイコン",
+    propertyIconForeground: "プロパティとインデクサーのアイコン",
+    methodIconForeground: "メソッドのアイコン",
+    nameForeground: "名前とシグネチャ",
+    typeForeground: "戻り値と型",
+    regionForeground: "リージョン名",
+    regionBorder: "リージョンの枠線",
+} as const;
+
 function tool(id: string, label: string, icon: string): string {
     return `<button id="${id}" type="button" aria-label="${label}" aria-describedby="${id}-reason" tabindex="-1">
         <span class="codicon codicon-${icon}" aria-hidden="true"></span>
@@ -57,6 +68,9 @@ export function renderWebviewHtml(options: WebviewHtmlOptions): string {
                         <span id="autoNavigate-icon" class="codicon codicon-go-to-file" aria-hidden="true"></span>
                     </button>
                     ${tool("export", "出力…", "share")}
+                    <button id="openColors" type="button" aria-label="配色設定" aria-haspopup="dialog" title="配色設定" tabindex="-1">
+                        <span class="codicon codicon-symbol-color" aria-hidden="true"></span>
+                    </button>
                 </div>
             </div>
             <div id="toolbar-reason" hidden></div>
@@ -79,6 +93,25 @@ export function renderWebviewHtml(options: WebviewHtmlOptions): string {
     <main id="tree-scroll" aria-label="ファイルの構造">
         <div id="tree" role="tree" aria-label="構造" aria-multiselectable="true" hidden></div>
     </main>
+    <dialog id="color-dialog" aria-labelledby="color-title">
+        <div class="color-dialog-header">
+            <h2 id="color-title">配色設定</h2>
+            <form method="dialog">
+                <button type="submit" aria-label="閉じる" title="閉じる">
+                    <span class="codicon codicon-close" aria-hidden="true"></span>
+                </button>
+            </form>
+        </div>
+        <label for="color-name">対象</label>
+        <select id="color-name" autofocus>
+            ${Object.entries(viewColorLabels).map(([name, label]) => `<option value="${name}">${label}</option>`).join("")}
+        </select>
+        <div class="color-dialog-value">
+            <label for="color-value">色</label>
+            <input id="color-value" type="color">
+            <button id="resetColor" type="button">テーマ色に戻す</button>
+        </div>
+    </dialog>
     <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>

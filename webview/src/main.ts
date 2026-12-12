@@ -13,6 +13,11 @@ const tree = element("tree");
 const scroller = element("tree-scroll");
 const auto = element("autoNavigate", HTMLButtonElement);
 const autoIcon = element("autoNavigate-icon");
+const openColors = element("openColors", HTMLButtonElement);
+const colorDialog = element("color-dialog", HTMLDialogElement);
+const colorName = element("color-name", HTMLSelectElement);
+const colorValue = element("color-value", HTMLInputElement);
+const resetColor = element("resetColor", HTMLButtonElement);
 const controls = Array.from(toolbar.querySelectorAll("button"));
 const toolbarActions: readonly ToolbarAction[] = ["expandAll", "collapseAll", "previousItem", "nextItem", "wrapRegion", "unwrapRegion", "export"];
 const treeKeys: readonly string[] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"];
@@ -238,6 +243,14 @@ function updateToolbarReason(): void {
     showText(toolbarReason, reasonId ? element(reasonId).textContent ?? "" : "");
 }
 
+function updateColorPicker(): void {
+    const name = colorName.value;
+    const custom = tree.style.getPropertyValue(`--structure-${name}`);
+    const theme = getComputedStyle(tree).getPropertyValue(`--vscode-csharpFileStructure-${name}`).trim();
+    colorValue.value = custom || (/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(theme) ? theme.slice(0, 7) : "#000000");
+    resetColor.disabled = !custom;
+}
+
 function rowFromEvent(event: Event): HTMLElement | undefined {
     return event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("[role=treeitem]") ?? undefined : undefined;
 }
@@ -276,6 +289,10 @@ toolbar.addEventListener("click", event => {
         case "expandAll": send({ type: "expand", all: "open" }); break;
         case "collapseAll": send({ type: "expand", all: "close" }); break;
         case "autoNavigate": vscode.postMessage({ type: "toggleAutoNavigate" }); break;
+        case "openColors":
+            updateColorPicker();
+            colorDialog.showModal();
+            break;
         case "export":
             if (!composing) {
                 commitSearch();
@@ -296,6 +313,15 @@ toolbar.addEventListener("click", event => {
             break;
     }
 });
+
+colorDialog.addEventListener("close", () => openColors.focus());
+colorName.addEventListener("change", updateColorPicker);
+colorValue.addEventListener("change", () => {
+    vscode.postMessage({ type: "setViewColor", name: colorName.value, value: colorValue.value });
+    updateColorPicker();
+});
+resetColor.addEventListener("click", () =>
+    vscode.postMessage({ type: "setViewColor", name: colorName.value, value: "" }));
 
 document.addEventListener("focusin", event => {
     if (dialogFocus && event.target !== element(dialogFocus) && event.target !== document.body) {
@@ -376,11 +402,16 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
     if (event.data?.type === "state" || event.data?.type === "structure" || event.data?.type === "error") {
         const { state: next, showRegionFrames, colors, editStatus, finishedAction } = event.data;
         tree.classList.toggle("show-region-frames", showRegionFrames);
+        let colorsChanged = false;
         for (const [name, color] of Object.entries(colors)) {
             const property = `--structure-${name}`;
             if (tree.style.getPropertyValue(property) !== color) {
                 tree.style.setProperty(property, color);
+                colorsChanged = true;
             }
+        }
+        if (colorsChanged && colorDialog.open) {
+            updateColorPicker();
         }
         render(next);
         showText(element("edit-status"), editStatus ?? "");

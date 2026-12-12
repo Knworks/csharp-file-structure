@@ -155,6 +155,7 @@ export async function verifyView(probe: ReturnType<typeof observeView>): Promise
         }
         try {
             await item(frame, "Class Demo").waitFor();
+            await verifyColorPicker(frame);
             await verifyColorSettings(page, frame, codeEditor.document);
             await verifySearchAndSelection(page, frame, codeEditor, probe);
             await verifyFollowing(frame, root, codeEditor, probe);
@@ -485,7 +486,7 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     await toolbar.getByRole("button", { name: "出力…" }).locator(".codicon-share").waitFor();
     const toolbarGlyphs = await toolbar.locator("button > .codicon").evaluateAll(nodes =>
         nodes.map(node => getComputedStyle(node, "::before").content));
-    assert.equal(toolbarGlyphs.length, 8);
+    assert.equal(toolbarGlyphs.length, 9);
     assert.ok(toolbarGlyphs.every(glyph => glyph !== "none" && glyph !== "normal" && glyph !== '""'));
     assert.equal(new Set(toolbarGlyphs).size, toolbarGlyphs.length);
     assert.equal(await region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle), "none");
@@ -604,6 +605,31 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     await toggle.click();
     await expectAttribute(toggle, "aria-pressed", "true");
     console.log("G3-B: native Chromium IME composition/commit, ancestors/descendants/source order, no hidden selection restore, non-contiguous/cross-parent/filter rejection, mouse/keyboard selection and editor focus.");
+}
+
+async function verifyColorPicker(frame: Frame): Promise<void> {
+    const pickerButton = frame.getByRole("button", { name: "配色設定" });
+    const dialog = frame.getByRole("dialog", { name: "配色設定" });
+    const icon = item(frame, "Method Alpha() void").locator(".kind-icon");
+    const themeColor = await icon.evaluate(node => getComputedStyle(node).color);
+    const setting = () => vscode.workspace.getConfiguration("csharpFileStructure").get<string>("colors.methodIconForeground");
+    await pickerButton.press("Enter");
+    const target = dialog.getByLabel("対象");
+    await expectFocused(target);
+    assert.equal(await target.locator("option").count(), 8);
+    await target.selectOption("methodIconForeground");
+    const color = dialog.locator('input[type="color"]');
+    const reset = dialog.getByRole("button", { name: "テーマ色に戻す" });
+    assert.equal(await reset.isDisabled(), true);
+    await color.fill("#2468ac");
+    await until(() => setting() === "#2468ac", "picker value saved to extension settings");
+    await until(() => icon.evaluate(node => getComputedStyle(node).color === "rgb(36, 104, 172)"), "picker color applied");
+    await reset.click();
+    await until(() => setting() === "", "picker reset to theme");
+    await until(async () => await icon.evaluate(node => getComputedStyle(node).color) === themeColor, "picker theme color restored");
+    await dialog.getByRole("button", { name: "閉じる" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await expectFocused(pickerButton);
 }
 
 async function verifyColorSettings(page: Page, frame: Frame, document: vscode.TextDocument): Promise<void> {

@@ -42,7 +42,7 @@ The Structure view displays the active file as a tree of C# declarations and reg
 
 Use `csharpFileStructure.showRegionFrames` to show or hide region frames. Frames are disabled by default.
 
-Open VS Code's Settings editor and search for `@ext:knworks.csharp-file-structure colors`. Enter a hex color such as `#F180DA` in the desired field. Clear the field to use the current theme color.
+In the Structure view, open **配色設定** (Color Settings) from the toolbar. Select an item and use the color swatch to open the color picker. Use **テーマ色に戻す** (Reset to Theme Color) to clear the override. To enter a hex value directly, search for `@ext:knworks.csharp-file-structure colors` in VS Code's Settings editor. Both controls update the same user settings.
 
 | Setting | Applies to |
 | --- | --- |
