@@ -4,7 +4,7 @@
 
 C# File Structure adds a searchable sidebar for the C#, XAML, or XML file you are editing in Visual Studio Code. See how declarations and elements are nested, jump to their source, and organize C# members with `#region` blocks.
 
-![VS Code showing the structure of OrderSummary.cs on the left and the selected CalculateTotal method in the editor on the right](docs/images/overview.png)
+![C# File Structure showing the expanded regions of OrderSummary.cs with the CalculateTotal method selected](docs/images/overview.png)
 
 ## 🚀 Quick Start
 
@@ -55,4 +55,7 @@ For a visual color picker, open **Color Settings** in the view toolbar, select a
 
 ## 📜 Licence
 
-This project is licensed under the [MIT License](LICENSE).
+The original C# File Structure code and documentation are licensed under the [MIT License](LICENSE).
+
+- The extension and screenshots use [VS Code Codicons by Microsoft and contributors](https://github.com/microsoft/vscode-codicons) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Activity Bar icon adapts [`type-hierarchy`](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/type-hierarchy.svg) by scaling it to 24 px and widening it by approximately 10%. Codicons code is under the MIT License. The VSIX includes both licence texts in `dist/webview/`.
+- The VSIX bundles [.NET Runtime](https://github.com/dotnet/runtime) and [Roslyn](https://github.com/dotnet/roslyn), both under the MIT License. Their licence texts and third-party notices are included in `licenses/`.
