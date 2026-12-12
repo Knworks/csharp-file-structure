@@ -14,7 +14,7 @@ VS Codeのサイドバーで、編集中のC#・XAML・XMLFile structureを見�
 
 専用アイコンには、構造の親子関係を左右対称の枝で表す Codicon `type-hierarchy` を使う。24 px 四方の SVG 内で、高さと中心位置を保ったまま輪郭を横方向に約 10% 広げる。選択・非選択時の色は VS Code のテーマに従う。 [公式Codicon一覧](https://microsoft.github.io/vscode-codicons/dist/codicon.html)
 
-拡張機能が表示する操作名、読み上げ名、入力欄、通知は英語で統一する。ファイル名や宣言名、Region名、検索語は原文を表示する。
+拡張機能が表示する操作名、読み上げ名、入力欄、通知は英語で統一する。ファイル名や宣言名、Region名、検索語は原文を表示する。C# の識別子では、`@` や Unicode エスケープも原文どおりに表示し、検索・出力に使う。
 
 ### 📐 配置例
 

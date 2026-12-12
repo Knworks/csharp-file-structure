@@ -290,6 +290,30 @@ test("G1-A: Roslyn C# 14 returns declarations, active regions and UTF-16 navigat
     }
 });
 
+test("G1-A: preserve escaped C# identifiers in display, search, export and source ranges", async t => {
+    const client = new AnalyzerClient(executable);
+    t.after(() => client.shutdown());
+    const escapedMethod = String.raw`\u004dethod`;
+    const escapedField = String.raw`\u0066ield`;
+    const text = `class @class { int @event, ${escapedField}; void @return() {} void ${escapedMethod}() {} }`;
+    const analysis = await client.analyze(source(text));
+    assert.equal(analysis.status, "ok");
+    const type = analysis.roots[0]!;
+    assert.equal(type.name, "@class");
+    assert.equal(text.slice(type.selectionRange.start, type.selectionRange.end), "@class");
+    assert.deepEqual(type.children.map(child => child.name), [`@event, ${escapedField}`, "@return", escapedMethod]);
+
+    for (const [query, selectedText] of [["@event", "@event"], [escapedField, "@event"],
+        ["@return", "@return"], [escapedMethod, escapedMethod]] as const) {
+        const filtered = filterTree(analysis.roots, query);
+        assert.equal(filtered.count, 1);
+        const member = filtered.roots[0]!.children[0]!.node;
+        assert.equal(text.slice(member.selectionRange.start, member.selectionRange.end), selectedText);
+        assert.ok(serializeStructure({ filename: "Escaped.cs", roots: filtered.roots }, "TEXT").includes(query));
+    }
+    assert.deepEqual(type.children.slice(1).map(child => child.signature), ["@return()", `${escapedMethod}()`]);
+});
+
 test("G1-A: syntax errors and crossing regions cannot produce editable nodes", async t => {
     const client = new AnalyzerClient(executable);
     t.after(() => client.shutdown());

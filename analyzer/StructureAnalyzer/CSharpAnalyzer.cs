@@ -195,7 +195,7 @@ internal static class CSharpAnalyzer
         }
 
         var kind = member.Modifiers.Any(SyntaxKind.ConstKeyword) ? "ConstantDeclaration" : null;
-        return Node(member, string.Join(", ", names.Select(identifier => identifier.ValueText)), names[0].Span,
+        return Node(member, string.Join(", ", names.Select(identifier => identifier.Text)), names[0].Span,
             declaredType: Text(member.Declaration.Type), kind: kind);
     }
 
@@ -217,7 +217,7 @@ internal static class CSharpAnalyzer
             return null;
         }
 
-        var name = prefix + identifier.ValueText;
+        var name = prefix + identifier.Text;
         return parameters is { } arguments
             ? Callable(member, name, identifier.Span, declaredType, arguments, typeParameters, qualifier: qualifier)
             : Node(member, name, identifier.Span, Qualify(name + typeParameters, qualifier), declaredType);
