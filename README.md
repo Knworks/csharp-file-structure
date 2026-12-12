@@ -10,9 +10,10 @@ C# File Structure adds a searchable sidebar for the C#, XAML, or XML file you ar
 
 Use desktop VS Code 1.148.0 or later. Each VSIX includes the analyzer and its .NET runtime, so you can use the extension without installing .NET or a separate C# extension.
 
-1. On [GitHub Releases](https://github.com/Knworks/csharp-file-structure/releases), choose a VSIX published for your operating system and CPU.
-2. In the Command Palette, run **Extensions: Install from VSIX...** and select the downloaded file.
-3. Open a `.cs`, `.xaml`, or `.xml` file and select **C# File Structure** in the Activity Bar. The tree appears beside the editor.
+1. Install [C# File Structure](https://marketplace.visualstudio.com/items?itemName=knworks.csharp-file-structure) from the Marketplace or search for `@id:knworks.csharp-file-structure` in the VS Code Extensions view.
+2. Open a `.cs`, `.xaml`, or `.xml` file and select **C# File Structure** in the Activity Bar. The tree appears beside the editor.
+
+If you have a local VSIX, select the package for your operating system and CPU, then run **Extensions: Install from VSIX...** in the Command Palette.
 
 | Desktop platform | x64 VSIX target | Arm64 VSIX target |
 | --- | --- | --- |
@@ -20,7 +21,7 @@ Use desktop VS Code 1.148.0 or later. Each VSIX includes the analyzer and its .N
 | macOS 15 | `darwin-x64` | `darwin-arm64` |
 | Ubuntu 24.04 LTS | `linux-x64` | `linux-arm64` |
 
-Available packages are listed on each release. VS Code for the Web, Remote windows, and Alpine Linux are outside the supported desktop targets. For building from source, see the [build and verification guide](docs/06_release_verification.md).
+VS Code for the Web, Remote windows, and Alpine Linux are outside the supported desktop targets. For building from source, see the [build and verification guide](docs/06_release_verification.md).
 
 See the [change log](CHANGELOG.md) for release history.
 
