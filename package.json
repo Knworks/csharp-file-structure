@@ -48,7 +48,7 @@
           "type": "boolean",
           "default": true,
           "scope": "application",
-          "description": "Reveal the source location when a structure row is selected with a single click."
+          "description": "Reveal the source location when a row is selected by single click or with the previous and next item buttons."
         },
         "csharpFileStructure.showRegionFrames": {
           "type": "boolean",

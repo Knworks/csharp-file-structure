@@ -28,7 +28,7 @@ npm run test:integration
 The first release is planned to include the following features.
 
 - Browse and search a structure tree for the active file, then jump to a declaration or element in the editor.
-- Select the previous or next visible item, including in filtered results and read-only files.
+- Select the previous or next visible item, including in filtered results and read-only files. Auto Navigate reveals its source location.
 - Create or remove C# `#region` blocks.
 - Export the filtered tree to a file or copy it to the clipboard as plain text, XML, or HTML.
 

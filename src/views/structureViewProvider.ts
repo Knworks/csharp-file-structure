@@ -274,10 +274,11 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             return;
         }
         const previous = this.structure.state(this.autoNavigate);
+        let revealId: string | undefined;
         switch (message.type) {
             case "stepSelection":
                 if (message.direction === "previous" || message.direction === "next") {
-                    this.structure.stepSelection(message.direction);
+                    revealId = this.structure.stepSelection(message.direction);
                 }
                 break;
             case "wrapRegion":
@@ -294,8 +295,8 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
                 break;
             case "select":
                 if (id && (message.mode === "single" || message.mode === "toggle" || message.mode === "range")
-                    && this.structure.select(id, message.mode) && message.mode === "single" && this.autoNavigate) {
-                    this.reveal(editor, this.structure.navigation(id, "automatic"), false);
+                    && this.structure.select(id, message.mode) && message.mode === "single") {
+                    revealId = id;
                 }
                 break;
             case "navigate":
@@ -317,6 +318,9 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
                 break;
             case "retry": this.documents.retry(); break;
             default: return;
+        }
+        if (revealId && previous.autoNavigate) {
+            this.reveal(editor, this.structure.navigation(revealId, "automatic"), false);
         }
         const current = this.structure.state(this.autoNavigate);
         if (previous.query !== current.query) {

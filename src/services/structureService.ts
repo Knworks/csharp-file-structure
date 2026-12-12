@@ -221,11 +221,9 @@ export class StructureService {
     }
 
     /** Replaces the selection with the adjacent visible row without editing the document. */
-    public stepSelection(direction: "previous" | "next"): void {
+    public stepSelection(direction: "previous" | "next"): string | undefined {
         const id = this.selectionDestination(direction);
-        if (id !== undefined) {
-            this.select(id, "single");
-        }
+        return id !== undefined && this.select(id, "single") ? id : undefined;
     }
 
     private selectionDestination(direction: "previous" | "next"): string | undefined {

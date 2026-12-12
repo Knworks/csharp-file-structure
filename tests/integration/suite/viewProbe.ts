@@ -219,12 +219,14 @@ async function verifyEditing(page: Page, frame: Frame, root: string, probe: Retu
     const name = page.locator(".quick-input-widget input");
 
     await first.click();
+    await expectAttribute(wrap, "aria-disabled", "false");
     await wrap.press("Enter");
     await name.waitFor({ timeout: 8_000 });
     await name.press("Escape");
     await name.waitFor({ state: "hidden" });
     assert.deepEqual([document.getText(), document.version], [original, originalVersion]);
 
+    await expectAttribute(wrap, "aria-disabled", "false");
     await wrap.press("Enter");
     await name.waitFor({ timeout: 8_000 });
     const concurrentText = original + "\n// concurrent edit";
@@ -416,6 +418,7 @@ async function verifyAdjacentSelection(frame: Frame, root: string, probe: Return
     ] as const;
     const previous = frame.getByRole("button", { name: "前のアイテムへ移動" });
     const next = frame.getByRole("button", { name: "次のアイテムへ移動" });
+    const automatic = frame.getByRole("button", { name: "自動移動" });
     const search = frame.getByRole("textbox", { name: "構造を検索" });
     for (const [filename, text, firstLabel, secondLabel] of cases) {
         const editor = await showFile(root, filename, text);
@@ -426,14 +429,26 @@ async function verifyAdjacentSelection(frame: Frame, root: string, probe: Return
         const second = item(frame, secondLabel);
         await first.click();
         const sourceSelection = selectionText(editor);
+        assert.equal(sourceSelection, firstLabel.split(" ")[1]);
         await next.press("Enter");
         await expectAttribute(second, "aria-selected", "true");
+        assert.equal(selectionText(editor), secondLabel.split(" ")[1]);
         await expectAttribute(first, "aria-selected", "false");
         await expectFocused(next);
         await expectAttribute(next, "aria-disabled", "true");
         await previous.press("Enter");
         await expectAttribute(first, "aria-selected", "true");
         assert.equal(selectionText(editor), sourceSelection);
+
+        await automatic.press("Enter");
+        await expectAttribute(automatic, "aria-pressed", "false");
+        await next.press("Enter");
+        await expectAttribute(second, "aria-selected", "true");
+        assert.equal(selectionText(editor), sourceSelection);
+        await automatic.press("Enter");
+        await expectAttribute(automatic, "aria-pressed", "true");
+        await previous.press("Enter");
+        await expectAttribute(first, "aria-selected", "true");
 
         await search.fill(secondLabel.includes("Second") ? "Second" : "second");
         await first.waitFor({ state: "hidden" });
@@ -442,6 +457,7 @@ async function verifyAdjacentSelection(frame: Frame, root: string, probe: Return
         await expectAttribute(frame.getByRole("treeitem").first(), "aria-selected", "true");
         await next.press("Enter");
         await expectAttribute(second, "aria-selected", "true");
+        assert.equal(selectionText(editor), secondLabel.split(" ")[1]);
         assert.deepEqual([editor.document.getText(), editor.document.version, probe.edits.length], [text, version, requests]);
         await search.fill("");
     }
