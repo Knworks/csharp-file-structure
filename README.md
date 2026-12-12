@@ -36,7 +36,24 @@ See the [requirements](docs/01_requirements.md) and [architecture](docs/02_archi
 
 ## 🪟 Views
 
-The planned Structure view displays the active file as an expandable tree. It shows C# declarations and regions or the element hierarchy of a XAML or XML document.
+The Structure view displays the active file as a tree of C# declarations and regions or XAML and XML elements. All branches start expanded when a file is first shown.
+
+## ⚙️ Settings
+
+Use `csharpFileStructure.showRegionFrames` to show or hide region frames. Frames are enabled by default.
+
+Set these colors under `workbench.colorCustomizations` in VS Code's `settings.json`.
+
+| Color ID | Applies to |
+| --- | --- |
+| `csharpFileStructure.iconForeground` | Default symbol icons |
+| `csharpFileStructure.fieldIconForeground` | Field and constant icons |
+| `csharpFileStructure.propertyIconForeground` | Property and indexer icons |
+| `csharpFileStructure.methodIconForeground` | Method and related icons |
+| `csharpFileStructure.regionForeground` | Region names and icons |
+| `csharpFileStructure.nameForeground` | Names and signatures |
+| `csharpFileStructure.typeForeground` | Return types and other trailing details |
+| `csharpFileStructure.regionBorder` | Region frames |
 
 ## 📜 Licence
 

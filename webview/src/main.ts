@@ -12,6 +12,7 @@ const toolbarReason = element("toolbar-reason");
 const tree = element("tree");
 const scroller = element("tree-scroll");
 const auto = element("autoNavigate", HTMLButtonElement);
+const autoIcon = element("autoNavigate-icon");
 const controls = Array.from(toolbar.querySelectorAll("button"));
 const toolbarActions: readonly ToolbarAction[] = ["expandAll", "collapseAll", "moveUp", "moveDown", "wrapRegion", "unwrapRegion", "export"];
 const treeKeys: readonly string[] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"];
@@ -117,7 +118,8 @@ function render(next: ViewState): void {
         ? next.matchCount ? `一致 ${next.matchCount} 件` : "一致する項目がありません（0件）" : "");
     retry.hidden = !next.retry;
     auto.setAttribute("aria-pressed", String(next.autoNavigate));
-    setText(auto, `自動移動 ${next.autoNavigate ? "ON" : "OFF"}`);
+    auto.title = `自動移動 ${next.autoNavigate ? "ON" : "OFF"}`;
+    autoIcon.className = next.autoNavigate ? "codicon codicon-target" : "codicon codicon-circle-slash";
     for (const action of toolbarActions) {
         const button = element(action, HTMLButtonElement);
         const reason = next.reasons[action];
@@ -161,6 +163,8 @@ function render(next: ViewState): void {
 function renderRows(rows: readonly ViewRow[], parent: HTMLElement | DocumentFragment, depth: number): void {
     rows.forEach((row, index) => {
         const item = document.createElement("div");
+        item.className = `indent-${Math.min(depth - 1, 6)}`;
+        item.classList.toggle("region", row.kind === "Region");
         item.dataset.id = row.id;
         item.setAttribute("role", "treeitem");
         const kind = row.kind.replace(/Declaration$/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
@@ -172,14 +176,14 @@ function renderRows(rows: readonly ViewRow[], parent: HTMLElement | DocumentFrag
             item.setAttribute("aria-expanded", String(row.expanded));
         }
         const line = document.createElement("div");
-        line.className = `row indent-${Math.min(depth - 1, 6)}`;
+        line.className = "row";
         line.title = row.title;
         line.setAttribute("aria-hidden", "true");
         const disclosure = document.createElement("span");
         disclosure.className = row.children.length
             ? `disclosure codicon codicon-chevron-${row.expanded ? "down" : "right"}` : "disclosure";
         const kindIcon = document.createElement("span");
-        kindIcon.className = `codicon codicon-${icons[row.kind] ?? "symbol-misc"}`;
+        kindIcon.className = `kind-icon codicon codicon-${icons[row.kind] ?? "symbol-misc"}`;
         const text = document.createElement("span");
         text.className = "row-text";
         appendLabel(text, row.label, row.matchLabel, row.directMatch && !row.matchLabel && !row.matchDetail);
@@ -365,7 +369,8 @@ scroller.addEventListener("scroll", () => {
 
 window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
     if (event.data?.type === "state" || event.data?.type === "structure" || event.data?.type === "error") {
-        const { state: next, editStatus, finishedAction } = event.data;
+        const { state: next, showRegionFrames, editStatus, finishedAction } = event.data;
+        tree.classList.toggle("show-region-frames", showRegionFrames);
         render(next);
         showText(element("edit-status"), editStatus ?? "");
         if (finishedAction && dialogFocus === finishedAction) {

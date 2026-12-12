@@ -226,7 +226,8 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             if (this.exporting && !reasons.export) {
                 reasons.export = "出力処理中です";
             }
-            const message: HostMessage = { type, state: { ...state, reasons }, finishedAction,
+            const showRegionFrames = vscode.workspace.getConfiguration("csharpFileStructure").get<boolean>("showRegionFrames", true);
+            const message: HostMessage = { type, state: { ...state, reasons }, showRegionFrames, finishedAction,
                 editStatus: uri !== undefined && this.statusUri === uri ? this.editStatus : "" };
             void this.view.webview.postMessage(message);
         }

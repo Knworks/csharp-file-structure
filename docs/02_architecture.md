@@ -277,6 +277,8 @@ G1〜G3では、初期化子を含むRegion、暗黙値付きの列挙型、XAML
 | キー | 保存範囲・既定 | 挙動 |
 | --- | --- | --- |
 | `csharpFileStructure.autoNavigate` | ユーザー設定、`true` | UI設計書第4章の自動移動だけを切り替える |
+| `csharpFileStructure.showRegionFrames` | ユーザー設定、`true` | 構造ツリーでリージョンとその表示中の子を枠で囲む |
+| `workbench.colorCustomizations` の `csharpFileStructure.*` | VS Codeの配色設定 | 構造ツリーのアイコン、名前、型、リージョン、枠の色を上書きする |
 | `csharpFileStructure.xmlSchemaPath` | リソース設定、空文字 | 信頼済みワークスペースのローカルXMLにのみ適用。該当ワークスペースフォルダーからの相対 `.xsd` パス |
 
 XSDは絶対パス・URL・親ディレクトリへの移動を拒否する。ファイル実体がワークスペースフォルダー内にあり、UTF-8の通常ファイルで、文字数上限内の場合にだけ本文をAnalyzerへ送る。読み込み前のUTF-8ファイルは131,072バイト以下とする。リンクによって実体がワークスペース外に出るパス、非信頼ワークスペースでは読み込まない。XAMLの実体化やネットワーク取得は行わない。実装時の権限確認とテストは [実装への引き継ぎ](05_implementation_readiness.md) のG2・G3に従う。 [VS Code Workspace Trust](https://code.visualstudio.com/api/extension-guides/workspace-trust)

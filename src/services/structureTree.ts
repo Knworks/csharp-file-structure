@@ -8,6 +8,16 @@ export interface FilteredNode {
     readonly matchingAttribute: string | undefined;
 }
 
+/** Returns the IDs of every node that can be expanded. */
+export function* branchIds(nodes: readonly StructureNode[]): IterableIterator<string> {
+    for (const node of nodes) {
+        if (node.children.length > 0) {
+            yield node.id;
+            yield* branchIds(node.children);
+        }
+    }
+}
+
 /** Preserves original order and includes descendants of a direct match. */
 export function filterTree(roots: readonly StructureNode[], query: string): {
     roots: readonly FilteredNode[];

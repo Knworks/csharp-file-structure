@@ -47,6 +47,7 @@ export interface ViewState {
 export type HostMessage = {
     readonly type: "state" | "structure" | "error";
     readonly state: ViewState;
+    readonly showRegionFrames: boolean;
     readonly editStatus?: string;
     readonly finishedAction?: DialogAction;
 };

@@ -3,7 +3,7 @@ import type { SelectionMode, ToolbarAction, TreeKey, ViewRow, ViewState, ViewTar
 import type { DocumentAnalysisState } from "./documentService";
 import type { StructureExport } from "./structureExport";
 import type { FilteredNode } from "./structureTree";
-import { displayRows, filterTree, matchTree } from "./structureTree";
+import { branchIds, displayRows, filterTree, matchTree } from "./structureTree";
 
 export interface ViewDocument {
     readonly identity: object;
@@ -265,7 +265,7 @@ export class StructureService {
         const matches = session && !unchanged ? matchTree(session.roots, result.roots) : new Map<string, string>();
         const mappedId = (id: string): string | undefined => unchanged ? id : matches.get(id);
         const remap = (ids: Iterable<string>): string[] => Array.from(ids).flatMap(id => mappedId(id) ?? []);
-        this.normalOpen = new Set(session ? remap(session.open) : result.roots.filter(node => node.children.length).map(node => node.id));
+        this.normalOpen = new Set(session ? remap(session.open) : branchIds(result.roots));
         this.sessions.set(result.uri, { roots: result.roots, open: this.normalOpen, version: result.version,
             identity: document.identity, languageId: document.languageId });
         if (previous) {

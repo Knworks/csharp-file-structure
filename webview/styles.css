@@ -71,6 +71,7 @@ button:not(:disabled, [aria-disabled="true"]):hover { background: var(--vscode-t
 button:disabled, button[aria-disabled="true"] { color: var(--vscode-disabledForeground); cursor: default; }
 button:focus-visible, input:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 button[aria-pressed="true"] { background: var(--vscode-toolbar-activeBackground); }
+#autoNavigate[aria-pressed="true"] { color: var(--vscode-textLink-foreground); }
 
 #search-notice, #status, #retry { margin-block-start: 4px; }
 #status:not(:has(> :not([hidden]))) { margin-block-start: 0; }
@@ -99,22 +100,47 @@ button[aria-pressed="true"] { background: var(--vscode-toolbar-activeBackground)
     align-items: center;
     gap: 4px;
     height: 24px;
-    padding-inline: 8px;
+    padding-inline: var(--row-indent) 8px;
     white-space: nowrap;
     cursor: default;
 }
 
-.indent-1 { padding-inline-start: 20px; }
-.indent-2 { padding-inline-start: 32px; }
-.indent-3 { padding-inline-start: 44px; }
-.indent-4 { padding-inline-start: 56px; }
-.indent-5 { padding-inline-start: 68px; }
-.indent-6 { padding-inline-start: 80px; }
+.indent-0 { --row-indent: 8px; }
+.indent-1 { --row-indent: 20px; }
+.indent-2 { --row-indent: 32px; }
+.indent-3 { --row-indent: 44px; }
+.indent-4 { --row-indent: 56px; }
+.indent-5 { --row-indent: 68px; }
+.indent-6 { --row-indent: 80px; }
+
+.show-region-frames .region { position: relative; }
+.show-region-frames .region::after {
+    position: absolute;
+    inset-block: 0 1px;
+    inset-inline: calc(var(--row-indent) - 4px) 4px;
+    border: 1px solid var(--vscode-csharpFileStructure-regionBorder, var(--vscode-panel-border));
+    pointer-events: none;
+    content: "";
+}
+
 .disclosure { width: 16px; flex: none; }
 [aria-expanded] > .row .disclosure { cursor: pointer; }
 .row > .codicon { flex: none; }
-.row-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.row-detail { margin-inline-start: 6px; color: var(--vscode-descriptionForeground); }
+.row-text {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--vscode-csharpFileStructure-nameForeground, inherit);
+    text-overflow: ellipsis;
+}
+.row-detail { margin-inline-start: 6px; color: var(--vscode-csharpFileStructure-typeForeground, var(--vscode-descriptionForeground)); }
+.row > .kind-icon { color: var(--vscode-csharpFileStructure-iconForeground, inherit); }
+.row > .codicon-symbol-field,
+.row > .codicon-symbol-constant { color: var(--vscode-csharpFileStructure-fieldIconForeground, inherit); }
+.row > .codicon-symbol-property { color: var(--vscode-csharpFileStructure-propertyIconForeground, inherit); }
+.row > .codicon-symbol-method,
+.row > .codicon-symbol-function,
+.row > .codicon-symbol-operator { color: var(--vscode-csharpFileStructure-methodIconForeground, inherit); }
+.region > .row :is(.row-text, .kind-icon) { color: var(--vscode-csharpFileStructure-regionForeground, inherit); }
 .row mark { font-weight: 600; color: var(--vscode-list-highlightForeground); background: transparent; }
 [aria-selected="true"] > .row {
     background: var(--vscode-list-inactiveSelectionBackground);
@@ -128,7 +154,8 @@ button[aria-pressed="true"] { background: var(--vscode-toolbar-activeBackground)
     color: var(--vscode-list-activeSelectionForeground);
 }
 
-[aria-selected="true"] > .row .row-detail { color: inherit; }
+[aria-selected="true"] > .row :is(.row-text, .row-detail, .kind-icon),
+#tree[aria-disabled="true"] .row :is(.row-text, .row-detail, .kind-icon) { color: inherit; }
 [aria-selected="true"] > .row mark { color: inherit; text-decoration: underline; }
 [role="treeitem"]:focus { outline: none; }
 [role="treeitem"]:focus > .row { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }

@@ -74,7 +74,8 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
             if (uri?.scheme === "file" && (event.affectsConfiguration("files.readonlyInclude", uri)
                 || event.affectsConfiguration("files.readonlyExclude", uri))) {
                 provider.updateAnalysis(service.state);
-            } else if (event.affectsConfiguration("csharpFileStructure.autoNavigate")) {
+            } else if (event.affectsConfiguration("csharpFileStructure.autoNavigate")
+                || event.affectsConfiguration("csharpFileStructure.showRegionFrames")) {
                 provider.publish();
             }
         }),

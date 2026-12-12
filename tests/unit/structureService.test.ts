@@ -62,7 +62,9 @@ describe("Host structure state", () => {
         const roots = [node("class", "Demo", [node("a", "Region", [node("a-nested", "内部")], "Region"),
             node("b", "Region", [node("b-nested", "別")], "Region")], "ClassDeclaration")];
         show(service, file, roots);
-        service.expand("a");
+        assert.equal(service.state(true).rows[0]?.expanded, true);
+        assert.deepEqual(service.state(true).rows[0]?.children.map(row => row.expanded), [true, true]);
+        service.expand("b");
         service.select("a-nested", "single");
         service.filter("別");
         assert.deepEqual(service.state(true).selected, []);

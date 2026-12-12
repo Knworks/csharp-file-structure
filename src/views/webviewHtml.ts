@@ -53,9 +53,10 @@ export function renderWebviewHtml(options: WebviewHtmlOptions): string {
                     ${tool("unwrapRegion", "Region解除", "remove")}
                 </div>
                 <div class="tool-group">
-                    <button id="autoNavigate" type="button" aria-pressed="true" tabindex="-1">自動移動 ON</button>
-                    <button id="export" type="button" aria-describedby="export-reason" tabindex="-1">出力…</button>
-                    <span id="export-reason" class="sr-only"></span>
+                    <button id="autoNavigate" type="button" aria-label="自動移動" aria-pressed="true" title="自動移動 ON" tabindex="-1">
+                        <span id="autoNavigate-icon" class="codicon codicon-target" aria-hidden="true"></span>
+                    </button>
+                    ${tool("export", "出力…", "export")}
                 </div>
             </div>
             <div id="toolbar-reason" hidden></div>

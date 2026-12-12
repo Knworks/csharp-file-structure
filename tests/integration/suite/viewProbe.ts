@@ -366,7 +366,7 @@ async function verifyEditing(page: Page, frame: Frame, root: string, probe: Retu
         const wrapped = "class Editing {\n    #region Group\n    void First() {}\n    void Second() {}\n    #endregion\n    void Third() {}\n}";
         await until(() => document.getText() === wrapped, "wrapped editor text");
         const group = item(frame, "Region #region Group");
-        await group.click();
+        await group.locator(":scope > .row").click();
         const unwrap = frame.getByRole("button", { name: "Region解除" });
         await expectAttribute(unwrap, "aria-disabled", "false");
         await unwrap.press("Enter");
@@ -422,7 +422,7 @@ async function verifyFilePermissionRecovery(page: Page, frame: Frame, root: stri
         const applications = probe.applications;
         await down.press("Enter");
         await wrap.press("Enter");
-        await group.click();
+        await group.locator(":scope > .row").click();
         await expectAttribute(group, "aria-selected", "true");
         await expectAttribute(unwrap, "title", "Region解除 — 読み取り専用の文書です");
         await unwrap.press("Enter");
@@ -675,9 +675,47 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     const toolbar = frame.getByRole("toolbar");
     const moveUp = toolbar.getByRole("button", { name: "上へ移動" });
     const moveDown = toolbar.getByRole("button", { name: "下へ移動" });
-    const toggle = toolbar.getByRole("button", { name: /^自動移動 / });
+    const toggle = toolbar.getByRole("button", { name: "自動移動" });
     const beforeEdit = editor.document.getText();
     const selectionCount = () => frame.locator('[role="treeitem"][aria-selected="true"]').count();
+    await expectAttribute(region, "aria-expanded", "true");
+    await expectAttribute(nested, "aria-expanded", "true");
+    await expectAttribute(toggle, "aria-pressed", "true");
+    await toggle.locator(".codicon-target").waitFor();
+    await toolbar.getByRole("button", { name: "出力…" }).locator(".codicon-export").waitFor();
+    assert.equal(await region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle), "solid");
+    const settings = vscode.workspace.getConfiguration("csharpFileStructure");
+    const preference = settings.inspect<boolean>("showRegionFrames")?.globalValue;
+    try {
+        await settings.update("showRegionFrames", false, vscode.ConfigurationTarget.Global);
+        await until(() => region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle === "none"), "region frames disabled");
+    } finally {
+        await settings.update("showRegionFrames", preference, vscode.ConfigurationTarget.Global);
+    }
+    await until(() => region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle === "solid"), "region frames restored");
+    const workbench = vscode.workspace.getConfiguration("workbench");
+    const previousColors = workbench.inspect<Record<string, string>>("colorCustomizations")?.globalValue;
+    const methodIcon = alpha.locator(".kind-icon");
+    const initialIconColor = await methodIcon.evaluate(node => getComputedStyle(node).color);
+    try {
+        await workbench.update("colorCustomizations", { ...previousColors,
+            "csharpFileStructure.methodIconForeground": "#123456",
+            "csharpFileStructure.nameForeground": "#234567",
+            "csharpFileStructure.typeForeground": "#345678",
+            "csharpFileStructure.regionForeground": "#456789",
+            "csharpFileStructure.regionBorder": "#56789A",
+        }, vscode.ConfigurationTarget.Global);
+        await until(() => methodIcon.evaluate(node => getComputedStyle(node).color === "rgb(18, 52, 86)"), "custom icon color");
+        assert.equal(await alpha.locator(".row-text").evaluate(node => getComputedStyle(node).color), "rgb(35, 69, 103)");
+        assert.equal(await alpha.locator(".row-detail").evaluate(node => getComputedStyle(node).color), "rgb(52, 86, 120)");
+        assert.equal(await region.locator(":scope > .row .row-text").evaluate(node => getComputedStyle(node).color), "rgb(69, 103, 137)");
+        assert.equal(await region.evaluate(node => getComputedStyle(node, "::after").borderTopColor), "rgb(86, 120, 154)");
+    } finally {
+        await workbench.update("colorCustomizations", previousColors, vscode.ConfigurationTarget.Global);
+    }
+    await until(async () => await methodIcon.evaluate(node => getComputedStyle(node).color) === initialIconColor, "default icon color restored");
+    await nested.locator(":scope > .row .disclosure").click();
+    await region.locator(":scope > .row .disclosure").click();
     await expectAttribute(region, "aria-expanded", "false");
     await alpha.click();
     await until(() => selectionText(editor) === "Alpha", "automatic source reveal");
@@ -692,7 +730,7 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     await alpha.click({ modifiers: ["Shift"] });
     await until(async () => await selectionCount() === 3, "shift-click range including Beta");
     await expectAttribute(beta, "aria-selected", "true");
-    await region.click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
+    await region.locator(":scope > .row").click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
     await region.press("ArrowRight");
     await expectAttribute(region, "aria-expanded", "true");
     await expectAttribute(nested, "aria-expanded", "false");
@@ -745,6 +783,7 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     assert.equal(editor.document.getText(), beforeEdit);
     await toggle.click();
     await expectAttribute(toggle, "aria-pressed", "false");
+    await toggle.locator(".codicon-circle-slash").waitFor();
     await gamma.click();
     await expectAttribute(gamma, "aria-selected", "true");
     assert.equal(selectionText(editor), "Alpha");
