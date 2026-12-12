@@ -480,8 +480,13 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     assert.equal(await region.locator(":scope > .row .kind-icon").count(), 0);
     await region.locator(":scope > .row .disclosure").waitFor();
     await expectAttribute(toggle, "aria-pressed", "true");
-    await toggle.locator(".codicon-target").waitFor();
-    await toolbar.getByRole("button", { name: "出力…" }).locator(".codicon-export").waitFor();
+    await toggle.locator(".codicon-go-to-file").waitFor();
+    await toolbar.getByRole("button", { name: "出力…" }).locator(".codicon-share").waitFor();
+    const toolbarGlyphs = await toolbar.locator("button > .codicon").evaluateAll(nodes =>
+        nodes.map(node => getComputedStyle(node, "::before").content));
+    assert.equal(toolbarGlyphs.length, 8);
+    assert.ok(toolbarGlyphs.every(glyph => glyph !== "none" && glyph !== "normal" && glyph !== '""'));
+    assert.equal(new Set(toolbarGlyphs).size, toolbarGlyphs.length);
     assert.equal(await region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle), "none");
     const settings = vscode.workspace.getConfiguration("csharpFileStructure");
     const preference = settings.inspect<boolean>("showRegionFrames")?.globalValue;
@@ -573,7 +578,7 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     assert.equal(editor.document.getText(), beforeEdit);
     await toggle.click();
     await expectAttribute(toggle, "aria-pressed", "false");
-    await toggle.locator(".codicon-circle-slash").waitFor();
+    await toggle.locator(".codicon-list-selection").waitFor();
     await gamma.click();
     await expectAttribute(gamma, "aria-selected", "true");
     assert.equal(selectionText(editor), "Alpha");

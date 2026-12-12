@@ -119,7 +119,7 @@ function render(next: ViewState): void {
     retry.hidden = !next.retry;
     auto.setAttribute("aria-pressed", String(next.autoNavigate));
     auto.title = `自動移動 ${next.autoNavigate ? "ON" : "OFF"}`;
-    autoIcon.className = next.autoNavigate ? "codicon codicon-target" : "codicon codicon-circle-slash";
+    autoIcon.className = next.autoNavigate ? "codicon codicon-go-to-file" : "codicon codicon-list-selection";
     for (const action of toolbarActions) {
         const button = element(action, HTMLButtonElement);
         const reason = next.reasons[action];

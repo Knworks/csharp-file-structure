@@ -30,6 +30,16 @@ RelayCommand.cs
 
 上の角括弧は操作名を示す。実画面では各操作をアイコンで示し、操作名はツールチップと読み上げで確認できるようにする。自動移動のオン・オフはアイコンと押下状態で区別する。狭い幅では操作グループ単位で折り返し、ツリーは縦スクロールとする。通常行は1行とし、長いシグネチャを省略しても全文をツールチップと読み上げで確認できるようにする。
 
+ツールバーのアイコンは公式一覧から用途に合うCodiconを選び、同梱版で表示できることを確認する。[公式Codicon一覧](https://microsoft.github.io/vscode-codicons/dist/codicon.html)
+
+| 操作 | Codicon |
+| --- | --- |
+| 全展開／全折りたたみ | `expand-all`／`collapse-all` |
+| 前／次のアイテムへ移動 | `chevron-up`／`chevron-down` |
+| Regionで囲む／Region解除 | `group-by-ref-type`／`ungroup-by-ref-type` |
+| 自動移動オン／オフ | `go-to-file`／`list-selection` |
+| 出力 | `share` |
+
 行高は24 CSS px、左右余白は8 CSS px、階層インデントは1段12 CSS pxを基本とし、狭幅ではインデントを6段分で止める。フォントは `--vscode-font-family` と `--vscode-font-size`、背景と本文は `--vscode-sideBar-background` と `--vscode-sideBar-foreground`、強調は `--vscode-list-highlightForeground`、選択色とフォーカス枠はVS Codeのリスト色と `--vscode-focusBorder` を使う。明・暗・高コントラストで確認する。色のほかにフォーカス枠、警告アイコン、操作名を使い、背景色だけに意味を持たせない。 [VS CodeのWebview UXガイド](https://code.visualstudio.com/api/ux-guidelines/webviews) [Webviewのテーマ設定](https://code.visualstudio.com/api/extension-guides/webview#theming-webview-content)
 
 ### 🚦 文書と結果の状態

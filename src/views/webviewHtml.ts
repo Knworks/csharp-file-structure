@@ -45,18 +45,18 @@ export function renderWebviewHtml(options: WebviewHtmlOptions): string {
                     ${tool("collapseAll", "全折りたたみ", "collapse-all")}
                 </div>
                 <div class="tool-group">
-                    ${tool("previousItem", "前のアイテムへ移動", "arrow-up")}
-                    ${tool("nextItem", "次のアイテムへ移動", "arrow-down")}
+                    ${tool("previousItem", "前のアイテムへ移動", "chevron-up")}
+                    ${tool("nextItem", "次のアイテムへ移動", "chevron-down")}
                 </div>
                 <div class="tool-group">
-                    ${tool("wrapRegion", "Regionで囲む", "symbol-snippet")}
-                    ${tool("unwrapRegion", "Region解除", "remove")}
+                    ${tool("wrapRegion", "Regionで囲む", "group-by-ref-type")}
+                    ${tool("unwrapRegion", "Region解除", "ungroup-by-ref-type")}
                 </div>
                 <div class="tool-group">
                     <button id="autoNavigate" type="button" aria-label="自動移動" aria-pressed="true" title="自動移動 ON" tabindex="-1">
-                        <span id="autoNavigate-icon" class="codicon codicon-target" aria-hidden="true"></span>
+                        <span id="autoNavigate-icon" class="codicon codicon-go-to-file" aria-hidden="true"></span>
                     </button>
-                    ${tool("export", "出力…", "export")}
+                    ${tool("export", "出力…", "share")}
                 </div>
             </div>
             <div id="toolbar-reason" hidden></div>
