@@ -2,8 +2,8 @@ import type { AnalysisResult, SourceRange, StructureNode } from "../models/analy
 import type { SelectionMode, ToolbarAction, TreeKey, ViewRow, ViewState, ViewTarget } from "../models/viewProtocol";
 import type { DocumentAnalysisState } from "./documentService";
 import type { StructureExport } from "./structureExport";
-import type { FilteredNode } from "./structureTree";
-import { branchIds, displayRows, filterTree, matchTree } from "./structureTree";
+import type { FilteredNode, TreeIdentity } from "./structureTree";
+import { branchIds, captureTreeIdentity, displayRows, filterTree, matchTree } from "./structureTree";
 
 export interface ViewDocument {
     readonly identity: object;
@@ -22,7 +22,7 @@ interface VisibleRow {
 }
 
 interface DocumentExpansion {
-    readonly roots: readonly StructureNode[];
+    readonly roots: readonly TreeIdentity[];
     readonly open: Set<string>;
     readonly version: number;
     readonly identity: object;
@@ -278,7 +278,8 @@ export class StructureService {
         const mappedId = (id: string): string | undefined => unchanged ? id : matches.get(id);
         const remap = (ids: Iterable<string>): string[] => Array.from(ids).flatMap(id => mappedId(id) ?? []);
         this.normalOpen = new Set(session ? remap(session.open) : branchIds(result.roots));
-        this.sessions.set(result.uri, { roots: result.roots, open: this.normalOpen, version: result.version,
+        this.sessions.set(result.uri, { roots: captureTreeIdentity(result.roots),
+            open: this.normalOpen, version: result.version,
             identity: document.identity, languageId: document.languageId });
         if (previous) {
             const selected = remap(this.selected);

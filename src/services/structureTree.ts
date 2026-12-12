@@ -8,6 +8,17 @@ export interface FilteredNode {
     readonly matchingAttribute: string | undefined;
 }
 
+export interface TreeIdentity extends Pick<StructureNode, "id" | "kind" | "name" | "signature" | "declaredType"
+    | "namespaceUri" | "identifier"> {
+    readonly children: readonly TreeIdentity[];
+}
+
+/** Keeps only the fields needed to match nodes across document versions. */
+export function captureTreeIdentity(nodes: readonly StructureNode[]): TreeIdentity[] {
+    return nodes.map(({ id, kind, name, signature, declaredType, namespaceUri, identifier, children }) =>
+        ({ id, kind, name, signature, declaredType, namespaceUri, identifier, children: captureTreeIdentity(children) }));
+}
+
 /** Returns the IDs of every node that can be expanded. */
 export function* branchIds(nodes: readonly StructureNode[]): IterableIterator<string> {
     for (const node of nodes) {
@@ -52,11 +63,11 @@ export function filterTree(roots: readonly StructureNode[], query: string): {
 }
 
 /** Matches only unique siblings whose parent also matched uniquely. IDs are snapshot-local. */
-export function matchTree(before: readonly StructureNode[], after: readonly StructureNode[]): Map<string, string> {
+export function matchTree(before: readonly TreeIdentity[], after: readonly TreeIdentity[]): Map<string, string> {
     const matches = new Map<string, string>();
 
-    function uniqueSiblings(nodes: readonly StructureNode[]): Map<string, StructureNode | undefined> {
-        const siblings = new Map<string, StructureNode | undefined>();
+    function uniqueSiblings(nodes: readonly TreeIdentity[]): Map<string, TreeIdentity | undefined> {
+        const siblings = new Map<string, TreeIdentity | undefined>();
         for (const node of nodes) {
             const key = JSON.stringify([node.kind, node.name, node.signature, node.declaredType, node.namespaceUri, node.identifier]);
             siblings.set(key, siblings.has(key) ? undefined : node);
@@ -64,7 +75,7 @@ export function matchTree(before: readonly StructureNode[], after: readonly Stru
         return siblings;
     }
 
-    function match(oldNodes: readonly StructureNode[], newNodes: readonly StructureNode[]): void {
+    function match(oldNodes: readonly TreeIdentity[], newNodes: readonly TreeIdentity[]): void {
         const newSiblings = uniqueSiblings(newNodes);
         for (const [key, oldNode] of uniqueSiblings(oldNodes)) {
             const newNode = newSiblings.get(key);

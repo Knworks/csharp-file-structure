@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { StructureNode } from "../../src/models/analysis";
 import { StructureService } from "../../src/services/structureService";
 import type { ViewDocument } from "../../src/services/structureService";
-import { filterTree } from "../../src/services/structureTree";
+import { captureTreeIdentity, filterTree, matchTree } from "../../src/services/structureTree";
 
 const file: ViewDocument = { identity: {}, uri: "file:///demo.cs", version: 1, filename: "demo.cs", path: "/demo.cs",
     languageId: "csharp", readonly: false };
@@ -86,5 +86,30 @@ describe("Host structure state", () => {
         assert.deepEqual([...filtered.paths], ["r"]);
         assert.deepEqual(filtered.roots[0]?.children.map(row => row.node.id), ["a", "c"]);
         assert.deepEqual(filtered.roots[0]?.children[0]?.children.map(row => [row.node.id, row.direct]), [["i", false]]);
+    });
+
+    it("retains only matching fields for a closed document and restores expansion when reopened", () => {
+        const document = { ...file, languageId: "xml" };
+        const makeTree = (id: string): StructureNode => ({
+            ...node(id, "entry", [node(id + "-child", "child", [], "Element")], "Element"),
+            attributes: [{ name: "data", localName: "data", namespaceUri: "", value: "not needed for expansion" }],
+        });
+        const original = makeTree("before");
+        const identity = captureTreeIdentity([original]);
+        for (const row of [identity[0], identity[0]?.children[0]]) {
+            assert.ok(row);
+            assert.equal("attributes" in row, false);
+            assert.equal("declarationRange" in row, false);
+        }
+        const reopened = makeTree("after");
+        assert.equal(matchTree(identity, [reopened]).get("before"), "after");
+
+        const service = new StructureService();
+        show(service, document, [original]);
+        service.expand("before");
+        service.update(undefined, { kind: "unsupported" });
+        show(service, { ...document, identity: {} }, [reopened]);
+        assert.equal(service.state(true).rows[0]?.id, "after");
+        assert.equal(service.state(true).rows[0]?.expanded, false);
     });
 });
