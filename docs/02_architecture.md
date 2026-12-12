@@ -212,7 +212,7 @@ Hostはウィンドウごとに必要時に同梱実行ファイルをシェル�
 
 ### 8.2 Webview通信
 
-Webviewから `ready`、`filter`、`select`、`expand`、`navigate`、`move`、`wrapRegion`、`unwrapRegion`、`export`、`toggleAutoNavigate`、`retry` を送る。Hostは `state`、`structure`、`error` を返す。文書に結び付く操作はURI・版・ノードIDを含め、Hostで現在の表示、選択、操作可否を再照合する。原文全体や解析エンジンパスは渡さない。WebviewはCSPとnonceでスクリプトを制限し、同梱リソースに限定し、文字表示に `textContent` を使う。
+Webviewから、対象文書を必要としない `ready`、`toggleAutoNavigate`、`setViewColor` と、対象文書に対する `filter`、`select`、`expand`、`navigate`、`stepSelection`、`focus`、`scroll`、`wrapRegion`、`unwrapRegion`、`export`、`retry` を送る。`stepSelection` は表示中の前後の行へ選択を移す操作で、ソースを編集しない。Hostは `state`、`structure`、`error` を返す。対象文書に対する操作はURI・文書版・ビューのリビジョンを含み、操作に応じてノードIDも送る。Hostで現在の表示、選択、操作可否を再照合する。原文全体や解析エンジンパスは渡さない。WebviewはCSPとnonceでスクリプトを制限し、同梱リソースに限定し、文字表示に `textContent` を使う。
 
 ### 8.3 配布
 
