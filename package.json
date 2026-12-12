@@ -1,7 +1,7 @@
 {
   "name": "csharp-file-structure",
   "displayName": "C# File Structure",
-  "description": "Shows the structure of the active C#, XAML, or XML file and supports C# region editing.",
+  "description": "Browse, search, and navigate the outline of C#, XAML, and XML files, and edit C# regions.",
   "version": "0.9.0",
   "publisher": "knworks",
   "private": true,
@@ -26,7 +26,18 @@
     }
   },
   "categories": [
-    "Other"
+    "Visualization"
+  ],
+  "keywords": [
+    "csharp",
+    "c#",
+    "xaml",
+    "xml",
+    "outline",
+    "file structure",
+    "structure tree",
+    "code navigation",
+    "region editing"
   ],
   "extensionKind": [
     "workspace"

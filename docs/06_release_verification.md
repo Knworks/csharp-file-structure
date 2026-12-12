@@ -60,6 +60,8 @@ G5 は `windows-2025` 上で Release の `npm run build` の後に `npm run test
 
 配布版のバージョンを `package.json` と `package-lock.json` でそろえ、[変更履歴](../CHANGELOG.md) に同じバージョンの項目を記載する。パッケージ検証では VSIX 内のマニフェストと変更履歴のバージョンが一致することを確認する。
 
+Marketplace の検索用メタデータは `package.json` の `displayName`、`description`、`keywords`、`categories` で管理する。対象ファイルと利用者が行える操作に合わせて記載し、VSIX のマニフェストにタグとカテゴリが反映されることを確認する。 [VS Code 拡張機能マニフェスト](https://code.visualstudio.com/api/references/extension-manifest)
+
 README のスクリーンショットは、拡張機能が描画する Webview を撮影し、`docs/images/` に置く。VSIX 内の README ではリンクが GitHub 上の画像 URL に変換されるため、配布前に既定ブランチへ反映し、拡張機能の詳細画面で画像が表示されることを確認する。
 
 README のライセンス欄で、本体と同梱コンポーネントのライセンスを区別する。Codicons の出典・ライセンス・改変内容を記載する。VSIX に本体の `LICENSE.txt`、`dist/webview/` の Codicons ライセンス、`licenses/` の .NET・Roslyn のライセンスと第三者通知が含まれることをパッケージ検証で確認する。
