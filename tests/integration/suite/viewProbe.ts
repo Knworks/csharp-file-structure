@@ -164,6 +164,7 @@ export async function verifyView(probe: ReturnType<typeof observeView>): Promise
             await verifyEditing(page, currentFrame, root, probe);
             await verifyAdjacentSelection(currentFrame, root, probe);
             await verifyClearedEditStatus(page, currentFrame, root);
+            await verifyUnicodeSearch(currentFrame, root);
             await verifyExport(page, currentFrame, root, probe.replay, probe.messages);
             const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
             assert.equal(settings["csharpFileStructure.autoNavigate"], true);
@@ -178,6 +179,20 @@ export async function verifyView(probe: ReturnType<typeof observeView>): Promise
         }
     } finally {
         await browser.close();
+    }
+}
+
+async function verifyUnicodeSearch(frame: Frame, root: string): Promise<void> {
+    await showFile(root, "UnicodeSearch.cs", "class UnicodeSearch { void İstanbulThing() {} }");
+    const row = item(frame, "Method İstanbulThing() void");
+    await row.waitFor();
+    const search = frame.getByRole("textbox", { name: "Search structure" });
+
+    for (const query of ["Thing", "İ"]) {
+        await search.fill(query);
+        const highlight = row.locator("mark").filter({ hasText: query });
+        await highlight.waitFor();
+        assert.equal(await highlight.textContent(), query);
     }
 }
 

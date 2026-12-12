@@ -221,20 +221,42 @@ function renderRows(rows: readonly ViewRow[], parent: HTMLElement | DocumentFrag
 }
 
 function appendLabel(parent: HTMLElement, value: string, highlight: boolean, markWhole: boolean): void {
-    const query = state?.query.toLowerCase() ?? "";
-    const start = highlight && query ? value.toLowerCase().indexOf(query) : -1;
     if (!highlight && !markWhole) {
         parent.append(value);
         return;
     }
+
+    const query = state?.query.toLowerCase() ?? "";
+    const folded = value.toLowerCase();
+    const start = highlight && query ? folded.indexOf(query) : -1;
     const mark = document.createElement("mark");
     if (start < 0) {
         mark.textContent = value;
         parent.append(mark);
     } else {
-        mark.textContent = value.slice(start, start + query.length);
-        parent.append(value.slice(0, start), mark, value.slice(start + query.length));
+        const end = start + query.length;
+        const range = folded.length === value.length ? { start, end } : originalMatchRange(value, start, end);
+        mark.textContent = value.slice(range.start, range.end);
+        parent.append(value.slice(0, range.start), mark, value.slice(range.end));
     }
+}
+
+/** Maps a folded match back to whole source characters, including expansions such as İ. */
+function originalMatchRange(value: string, start: number, end: number): { start: number; end: number } {
+    let foldedOffset = 0;
+    let sourceOffset = 0;
+    let sourceStart: number | undefined;
+    for (const character of value) {
+        foldedOffset += character.toLowerCase().length;
+        if (foldedOffset > start) {
+            sourceStart ??= sourceOffset;
+        }
+        sourceOffset += character.length;
+        if (foldedOffset >= end) {
+            break;
+        }
+    }
+    return { start: sourceStart ?? start, end: sourceOffset };
 }
 
 function updateToolbarReason(): void {
