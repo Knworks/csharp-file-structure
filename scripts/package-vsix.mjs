@@ -67,7 +67,7 @@ try {
     run(process.execPath, [tsc, "--project", "tsconfig.webview.json"]);
     run(process.execPath, ["scripts/copy-webview-assets.mjs"]);
     mkdirSync(join(extension, "resources"), { recursive: true });
-    for (const file of ["package.json", "README.md", "resources/activitybar.svg"]) {
+    for (const file of ["package.json", "README.md", "CHANGELOG.md", "resources/activitybar.svg"]) {
         copyFileSync(join(repository, file), join(extension, file));
     }
     copyFileSync(join(repository, "LICENSE"), join(extension, "LICENSE.txt"));

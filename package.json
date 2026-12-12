@@ -2,7 +2,7 @@
   "name": "csharp-file-structure",
   "displayName": "C# File Structure",
   "description": "Shows the structure of the active C#, XAML, or XML file and supports C# region editing.",
-  "version": "0.0.1",
+  "version": "0.9.0",
   "publisher": "knworks",
   "private": true,
   "license": "MIT",
@@ -33,6 +33,7 @@
   ],
   "main": "./dist/host/extension.js",
   "files": [
+    "CHANGELOG.md",
     "LICENSE.txt",
     "dist/host/",
     "dist/webview/",

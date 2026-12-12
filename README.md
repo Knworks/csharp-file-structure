@@ -22,6 +22,8 @@ Use desktop VS Code 1.148.0 or later. Each VSIX includes the analyzer and its .N
 
 Available packages are listed on each release. VS Code for the Web, Remote windows, and Alpine Linux are outside the supported desktop targets. For building from source, see the [build and verification guide](docs/06_release_verification.md).
 
+See the [change log](CHANGELOG.md) for release history.
+
 ## ✨ Features
 
 - **Browse the active file.** See C# declarations and regions or nested XAML and XML elements, including unsaved changes.

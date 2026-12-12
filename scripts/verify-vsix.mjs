@@ -58,6 +58,8 @@ export async function verifyVsix(name, path) {
         assert.equal(manifest.engines.vscode, "^1.148.0");
         assert.ok(identity.includes(` Version="${manifest.version}"`), "VSIX version mismatch");
         assert.equal(manifest.main, "./dist/host/extension.js");
+        const changelog = (await read("extension/changelog.md")).toString().split(/\r?\n/);
+        assert.ok(changelog.includes(`## ${manifest.version}`), "Changelog does not contain the VSIX version");
         const deps = JSON.parse(await read(`${analyzer}StructureAnalyzer.deps.json`));
         assert.ok(deps.runtimeTarget.name.endsWith(`/${target.rid}`), "Runtime identifier mismatch");
         const config = JSON.parse(await read(`${analyzer}StructureAnalyzer.runtimeconfig.json`));
@@ -73,7 +75,7 @@ export async function verifyVsix(name, path) {
             requireEntry(`extension/${file}`);
         }
         for (const file of files.keys()) {
-            assert.ok(/^(?:\[Content_Types\]\.xml|extension\.vsixmanifest|extension\/(?:LICENSE\.txt|readme\.md|package\.json|resources\/activitybar\.svg|dist\/(?:host|webview)\/.*|bin\/analyzer\/.*|licenses\/.*))$/.test(file),
+            assert.ok(/^(?:\[Content_Types\]\.xml|extension\.vsixmanifest|extension\/(?:LICENSE\.txt|readme\.md|changelog\.md|package\.json|resources\/activitybar\.svg|dist\/(?:host|webview)\/.*|bin\/analyzer\/.*|licenses\/.*))$/.test(file),
                 `Unexpected VSIX entry: ${file}`);
         }
         for (const file of [target.appHost, target.runtime]) {
