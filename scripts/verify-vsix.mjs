@@ -48,7 +48,8 @@ export async function verifyVsix(name, path) {
             assert.ok(entry.uncompressedSize <= limit, `Unexpected size: ${name}`);
             return Buffer.concat(await Array.fromAsync(await zip.openReadStreamPromise(entry)));
         }
-        const identity = (await read("extension.vsixmanifest")).toString().match(/<Identity\b[^>]*>/)?.[0];
+        const vsixManifest = (await read("extension.vsixmanifest")).toString();
+        const identity = vsixManifest.match(/<Identity\b[^>]*>/)?.[0];
         assert.ok(identity);
         for (const [key, value] of Object.entries({ Id: "csharp-file-structure", Publisher: "knworks", TargetPlatform: name })) {
             assert.ok(identity.includes(` ${key}="${value}"`), `Unexpected VSIX ${key}`);
@@ -58,6 +59,13 @@ export async function verifyVsix(name, path) {
         assert.equal(manifest.engines.vscode, "^1.148.0");
         assert.ok(identity.includes(` Version="${manifest.version}"`), "VSIX version mismatch");
         assert.equal(manifest.main, "./dist/host/extension.js");
+        assert.equal(manifest.icon, "resources/marketplace-icon.png");
+        assert.ok(vsixManifest.includes('Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/resources/marketplace-icon.png"'),
+            "VSIX does not advertise its Marketplace icon");
+        const icon = await read(`extension/${manifest.icon}`);
+        assert.equal(icon.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", "Marketplace icon must be a PNG");
+        assert.equal(icon.readUInt32BE(16), 256, "Marketplace icon width");
+        assert.equal(icon.readUInt32BE(20), 256, "Marketplace icon height");
         const changelog = (await read("extension/changelog.md")).toString().split(/\r?\n/);
         assert.ok(changelog.includes(`## ${manifest.version}`), "Changelog does not contain the VSIX version");
         const deps = JSON.parse(await read(`${analyzer}StructureAnalyzer.deps.json`));
@@ -75,7 +83,7 @@ export async function verifyVsix(name, path) {
             requireEntry(`extension/${file}`);
         }
         for (const file of files.keys()) {
-            assert.ok(/^(?:\[Content_Types\]\.xml|extension\.vsixmanifest|extension\/(?:LICENSE\.txt|readme\.md|changelog\.md|package\.json|resources\/activitybar\.svg|dist\/(?:host|webview)\/.*|bin\/analyzer\/.*|licenses\/.*))$/.test(file),
+            assert.ok(/^(?:\[Content_Types\]\.xml|extension\.vsixmanifest|extension\/(?:LICENSE\.txt|readme\.md|changelog\.md|package\.json|resources\/(?:activitybar\.svg|marketplace-icon\.png)|dist\/(?:host|webview)\/.*|bin\/analyzer\/.*|licenses\/.*))$/.test(file),
                 `Unexpected VSIX entry: ${file}`);
         }
         for (const file of [target.appHost, target.runtime]) {

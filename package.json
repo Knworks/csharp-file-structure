@@ -1,6 +1,7 @@
 {
   "name": "csharp-file-structure",
   "displayName": "C# File Structure",
+  "icon": "resources/marketplace-icon.png",
   "description": "Browse, search, and navigate the outline of C#, XAML, and XML files, and edit C# regions.",
   "version": "0.9.0",
   "publisher": "knworks",
@@ -50,7 +51,8 @@
     "dist/webview/",
     "bin/analyzer/",
     "licenses/",
-    "resources/activitybar.svg"
+    "resources/activitybar.svg",
+    "resources/marketplace-icon.png"
   ],
   "contributes": {
     "configuration": {
