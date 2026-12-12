@@ -13,7 +13,7 @@
 | `darwin-x64` | `macos-15-intel` | G1〜G3、G4。実クリップボードは手動確認 |
 | `darwin-arm64` | `macos-15` | G1〜G3、G4。実クリップボードは手動確認 |
 
-固定ツールチェーン（Node.js 24.22.3、npm 11.19.1、.NET SDK 10.0.404）の対象ネイティブ環境で、同じ SHA をチェックアウトして実行する。
+対象のネイティブ環境で同じ SHA をチェックアウトし、そのコミットの `package.json` と `global.json` で指定する Node.js、npm、.NET SDK を使って実行する。
 
 ```sh
 npm run verify:target -- <target> <runner>

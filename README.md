@@ -12,7 +12,7 @@ The extension is currently in the design phase. Installation instructions will b
 
 ## 🛠️ Development
 
-Use Node.js 24.22.3, npm 11.19.1, and .NET SDK 10.0.404 (pinned by `package.json` and `global.json`). `npm test` and `npm run test:integration` also run their own TypeScript builds.
+Use Node.js 24.24.0, npm 12.2.3, and .NET SDK 10.0.404 (pinned by `package.json` and `global.json`). After running `npm ci`, press F5 in VS Code to build and open the Extension Development Host. `npm test` and `npm run test:integration` also run their own TypeScript builds.
 
 ```sh
 npm ci

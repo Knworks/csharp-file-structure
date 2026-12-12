@@ -102,7 +102,7 @@ try {
         || (process.env.RUNNER_ARCH && process.env.RUNNER_ARCH.toLowerCase() !== process.arch)) {
         throw new Error("Expected native OS/CPU and clean manifests and lockfiles matching the current SHA.");
     }
-    if (report.node !== "v24.22.3" || report.npm !== "11.19.1" || report.dotnet !== "10.0.404") {
+    if (report.node !== "v24.24.0" || report.npm !== "12.2.3" || report.dotnet !== "10.0.404") {
         throw new Error("Use the Node.js, npm and .NET SDK versions pinned by the repository.");
     }
     const restored = await npm("npm-ci", ["ci"]);

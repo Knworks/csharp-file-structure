@@ -25,7 +25,7 @@ MVPの実装仕様。合格条件と実行結果は [実装への引き継ぎ](0
 | 解析 | .NET 10 LTSのコンソールアプリ。SDK 10.0.404、Roslyn 5.0.0、C# 14。XML・XAMLは `System.Xml.XmlReader` と原文タグ境界照合 |
 | XSD | `XmlSchemaSet` と検証用 `XmlReader`。利用者が指定した信頼済みのローカルXMLスキーマだけを対象とする |
 | 通信と編集 | 改行区切りUTF-8 JSON over stdio、シェルなしのNode.js `spawn`、`TextEditor.edit` |
-| ビルド・配布 | Node.js 24.22.3 LTS、npm 11.19.1、`tsc`、`dotnet publish --self-contained true`、`@vscode/vsce` 4.0.0、GitHub Actions。複数ファイル発行 |
+| ビルド・配布 | Node.js 24.24.0、npm 12.2.3、`tsc`、`dotnet publish --self-contained true`、`@vscode/vsce` 4.0.0、GitHub Actions。複数ファイル発行 |
 | テスト | TypeScript単体・Analyzerのプロトコル検証はNode.jsの `node:test`、エディタ統合は `@vscode/test-electron` 2.5.2、実Webviewの操作は `playwright-core` 1.65.1。独立したC#検証はコンソールのアサーション |
 
 追加PoCでNode.js 24.22.3のTypeScriptコンパイラとテストを確認した。既存PoCと同じ `@types/node` 22.15.3、`@types/vscode` 1.146.0を初期ロックに使い、必要なAPIが型定義にない場合は製品の最低版以下の範囲で型定義を更新する。NuGetとnpmの依存はバージョンを固定し、ロックファイルで復元する。実行時の.NETはVSIXに同梱する。 [Node.js 24.22.3 LTS](https://nodejs.org/en/blog/release/v24.22.3) [技術検証結果](04_technical_validation.md)

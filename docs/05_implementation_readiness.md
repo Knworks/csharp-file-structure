@@ -16,7 +16,7 @@ Issue化前の完了範囲は、MVP仕様と技術選定の確定、追加PoC、
 
 | コマンド | 作成する入口と合格条件 |
 | --- | --- |
-| `npm ci` | Node.js 24.22.3、npm 11.19.1でロックから依存を復元し、ロックに差分が出ない |
+| `npm ci` | `package.json` で指定する Node.js と npm で依存をロックファイルから復元し、ロックファイルに差分が出ない |
 | `npm run build` | `tsc` でHostとWebviewを別々にコンパイルし、.NET SDK 10.0.404でAnalyzerのReleaseビルドを作る。いずれも終了コード0 |
 | `npm test` | Node標準ランナーで純粋ロジックと実Analyzerのテストを実行し、全件合格。各パッケージのターゲットに依存しないテストは対象OSのCIで実行可能にする |
 | `npm run package -- --target <VSIX対象>` | 対応するRIDの自己完結型Analyzerを製品用VSIXへ同梱し、G4の静的検査を通す |
