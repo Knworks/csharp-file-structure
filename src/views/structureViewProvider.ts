@@ -11,7 +11,6 @@ import type { DocumentAnalysisState, DocumentService } from "../services/documen
 import { captureSnapshot } from "../services/documentService";
 import { saveNewExport } from "../services/exportFile";
 import type { SaveStatus } from "../services/exportFile";
-import { readLocalXmlSchema, sameSchema } from "../services/localXmlSchema";
 import { StructureService } from "../services/structureService";
 import { exportExtensions, serializeStructure } from "../services/structureExport";
 import type { ExportFormat } from "../services/structureExport";
@@ -22,7 +21,7 @@ function isTreeKey(value: unknown): value is TreeKey {
         || value === "ArrowRight" || value === "Home" || value === "End";
 }
 
-const editActions: readonly EditAction[] = ["moveUp", "moveDown", "wrapRegion", "unwrapRegion"];
+const editActions: readonly EditAction[] = ["wrapRegion", "unwrapRegion"];
 const staleEdit = "文書または選択が変更されたため、編集しませんでした。現在の構造で選び直してください";
 const failedEdit = "編集を適用できませんでした。構造を更新します";
 const readonlyEdit = "読み取り専用のため、変更を適用できません";
@@ -41,14 +40,7 @@ const saveMessages: Readonly<Record<SaveStatus, string>> = {
 const editReasons: Readonly<Record<string, string>> = {
     "non-region-directive": "プリプロセッサの影響範囲を確定できないため編集できません",
     "crossing-region": "宣言と交差するRegionがあるため編集できません",
-    "initializer-order": "初期化順が変わる可能性があるため移動できません",
-    "implicit-enum-value": "列挙値が変わる可能性があるため移動できません",
     "ambiguous-edit-range": "コメントを含む編集範囲を確定できません",
-    "mixed-content": "テキストまたはCDATAを含む文書は移動できません",
-    "xml-space": "xml:space を含む文書は移動できません",
-    "xml-sibling-trivia": "コメントまたは処理命令の所属を確定できません",
-    "xaml-resource-order": "リソースの定義順と参照関係を保つため、この要素は移動できません",
-    "xsd-invalid": "設定したXMLスキーマに適合しないため、この移動はできません",
     "reparse-mismatch": "編集後の構造を確認できませんでした",
     "unchanged": "編集後の本文が現在の本文と同じです",
 };
@@ -91,7 +83,6 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
     private readonlyFile = false;
     private readonlyCheck = 0;
     private readonly editing = new Set<string>();
-    private readonly editingXml = new Set<string>();
     private editEpoch = 0;
     private filterEpoch = 0;
     private exporting = false;
@@ -199,13 +190,6 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
         this.editEpoch++;
     }
 
-    public schemaConfigurationChanged(): void {
-        const uri = vscode.window.activeTextEditor?.document.uri.toString();
-        if (uri && this.editingXml.has(uri)) {
-            this.invalidateEdit();
-        }
-    }
-
     public editorContentChanged(uri: string): void {
         if (this.statusUri === uri && !this.editing.has(uri)) {
             this.statusUri = undefined;
@@ -226,7 +210,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             if (this.exporting && !reasons.export) {
                 reasons.export = "出力処理中です";
             }
-            const showRegionFrames = vscode.workspace.getConfiguration("csharpFileStructure").get<boolean>("showRegionFrames", true);
+            const showRegionFrames = vscode.workspace.getConfiguration("csharpFileStructure").get<boolean>("showRegionFrames", false);
             const message: HostMessage = { type, state: { ...state, reasons }, showRegionFrames, finishedAction,
                 editStatus: uri !== undefined && this.statusUri === uri ? this.editStatus : "" };
             void this.view.webview.postMessage(message);
@@ -291,11 +275,11 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
         }
         const previous = this.structure.state(this.autoNavigate);
         switch (message.type) {
-            case "move":
-                if (message.direction === "up" || message.direction === "down") {
-                    void this.edit(editor, message, message.direction === "up" ? "moveUp" : "moveDown");
+            case "stepSelection":
+                if (message.direction === "previous" || message.direction === "next") {
+                    this.structure.stepSelection(message.direction);
                 }
-                return;
+                break;
             case "wrapRegion":
             case "unwrapRegion":
                 void this.edit(editor, message, message.type);
@@ -456,8 +440,6 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
 
         const view = this.view;
         const epoch = this.editEpoch;
-        const moving = action === "moveUp" || action === "moveDown";
-        const xml = snapshot.language === "xml";
         const current = (): boolean => {
             const state = this.structure.state(this.autoNavigate);
             return this.view === view && Boolean(view?.visible) && vscode.window.activeTextEditor === editor
@@ -489,10 +471,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
 
         let applying = false;
         this.editing.add(uri);
-        if (xml) {
-            this.editingXml.add(uri);
-        }
-        status(moving ? "移動できるか確認中…" : "Regionを確認中…");
+        status("Regionを確認中…");
         this.publish();
         try {
             if (await this.checkFileReadonly(document)) {
@@ -509,9 +488,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             }
 
             let operation: EditRequest["operation"];
-            if (moving) {
-                operation = { kind: "move", ids: initial.selected, direction: action === "moveUp" ? "up" : "down" };
-            } else if (action === "wrapRegion") {
+            if (action === "wrapRegion") {
                 const name = await vscode.window.showInputBox({
                     title: "Regionで囲む", placeHolder: "Region名", prompt: "Region名を入力してください",
                     validateInput: value => !value.trim() || /[\r\n\u0085\u2028\u2029]/u.test(value)
@@ -526,13 +503,11 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             } else {
                 operation = { kind: "unwrapRegion", ids: [initial.selected[0]!] };
             }
-            const schema = xml ? await readLocalXmlSchema(document.uri) : undefined;
             if (!current()) {
                 discard();
                 return;
             }
-            const plan = await this.analyzer.planEdit({ ...snapshot, filtered: false, operation,
-                ...(schema?.text === undefined ? {} : { xsdText: schema.text }) });
+            const plan = await this.analyzer.planEdit({ ...snapshot, filtered: false, operation });
             if (!current() || plan.uri !== uri || plan.version !== snapshot.version) {
                 discard();
                 return;
@@ -541,28 +516,8 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
                 status(editReasons[plan.rejectionReason] ?? "選択した範囲は編集できません");
                 return;
             }
-            if (moving) {
-                const direction = action === "moveUp" ? "上" : "下";
-                const detail = snapshot.language === "csharp" ? "宣言順が変わります。コードを利用する処理に影響する場合があります"
-                    : snapshot.language === "xaml" ? "描画順や画面の動作が変わる場合があります"
-                        : "要素順が変わります。読み取り側の処理に影響する場合があります";
-                const schemaNote = plan.warnings.includes("xsd-not-evaluated")
-                    ? schema?.setting ? "\n設定したXMLスキーマで検証できませんでした（未評価）" : "\nXMLスキーマは未評価です"
-                    : plan.warnings.includes("xsd-valid") ? "\n設定したXMLスキーマに適合しています" : "";
-                const confirm = await vscode.window.showWarningMessage(
-                    `${initial.filename} の選択${initial.selected.length}件を${direction}へ移動しますか？`,
-                    { modal: true, detail: detail + schemaNote }, "移動する");
-                returnToView();
-                if (confirm !== "移動する") {
-                    status("");
-                    return;
-                }
-            }
-
-            const [latestSchema, readonly] = await Promise.all([
-                xml ? readLocalXmlSchema(document.uri) : undefined, this.checkFileReadonly(document),
-            ]);
-            if (!current() || !sameSchema(schema, latestSchema)) {
+            const readonly = await this.checkFileReadonly(document);
+            if (!current()) {
                 discard();
                 return;
             }
@@ -600,7 +555,6 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             }
         } finally {
             this.editing.delete(uri);
-            this.editingXml.delete(uri);
             this.publish("state", sameOrigin() ? action : undefined);
         }
     }

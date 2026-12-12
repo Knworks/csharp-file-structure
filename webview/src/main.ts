@@ -14,7 +14,7 @@ const scroller = element("tree-scroll");
 const auto = element("autoNavigate", HTMLButtonElement);
 const autoIcon = element("autoNavigate-icon");
 const controls = Array.from(toolbar.querySelectorAll("button"));
-const toolbarActions: readonly ToolbarAction[] = ["expandAll", "collapseAll", "moveUp", "moveDown", "wrapRegion", "unwrapRegion", "export"];
+const toolbarActions: readonly ToolbarAction[] = ["expandAll", "collapseAll", "previousItem", "nextItem", "wrapRegion", "unwrapRegion", "export"];
 const treeKeys: readonly string[] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"];
 const icons: Readonly<Record<string, string>> = {
     NamespaceDeclaration: "symbol-namespace", FileScopedNamespaceDeclaration: "symbol-namespace",
@@ -154,6 +154,9 @@ function render(next: ViewState): void {
         if (needsTreeFocus || next.focus !== previous?.focus && !revisionChanged) {
             focus.firstElementChild?.scrollIntoView({ block: "nearest" });
         }
+    } else if (focus && (next.focus !== previous?.focus || next.selected[0] !== previous?.selected[0])
+        && (document.activeElement?.id === "previousItem" || document.activeElement?.id === "nextItem")) {
+        focus.firstElementChild?.scrollIntoView({ block: "nearest" });
     } else if (restoreFocus && tree.hidden) {
         (search.disabled ? controls.find(button => button.tabIndex === 0) : search)?.focus();
     }
@@ -280,12 +283,9 @@ toolbar.addEventListener("click", event => {
                 send({ type: "export", query: search.value.trim() });
             }
             break;
-        case "moveUp":
-        case "moveDown":
-            if (state) {
-                dialogFocus = button.id;
-                send({ type: "move", direction: button.id === "moveUp" ? "up" : "down", ids: state.selected });
-            }
+        case "previousItem":
+        case "nextItem":
+            send({ type: "stepSelection", direction: button.id === "previousItem" ? "previous" : "next" });
             break;
         case "wrapRegion":
         case "unwrapRegion":

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { constants, readFileSync } from "node:fs";
-import { access, chmod, mkdir, symlink, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { access, chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
@@ -150,7 +149,8 @@ export async function verifyView(probe: ReturnType<typeof observeView>): Promise
         await vscode.commands.executeCommand(showStructureCommandId);
         const [page, frame] = await findStructureView(browser);
         if (process.env.CSHARP_FILE_STRUCTURE_TEST_RESTRICTED === "yes") {
-            await verifyUntrustedSchema(page, frame, probe);
+            assert.equal(vscode.workspace.isTrusted, false);
+            await verifyAdjacentSelection(frame, root, probe);
             return;
         }
         try {
@@ -160,8 +160,7 @@ export async function verifyView(probe: ReturnType<typeof observeView>): Promise
             const currentFrame = await verifyLayout(page, codeEditor);
             await verifyReadonlySetting(currentFrame, root, probe);
             await verifyEditing(page, currentFrame, root, probe);
-            await verifyXamlEditing(page, currentFrame, root, probe);
-            await verifyLocalSchema(page, currentFrame, root, probe);
+            await verifyAdjacentSelection(currentFrame, root, probe);
             await verifyClearedEditStatus(page, currentFrame, root);
             await verifyExport(page, currentFrame, root, probe.replay, probe.messages);
             const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
@@ -207,269 +206,132 @@ export async function findStructureView(browser: Browser): Promise<readonly [Pag
     }, "the product Webview frame");
 }
 
-async function verifyUntrustedSchema(page: Page, frame: Frame, probe: ReturnType<typeof observeView>): Promise<void> {
-    assert.equal(vscode.workspace.isTrusted, false);
-    const workspace = vscode.workspace.workspaceFolders?.[0]?.uri;
-    assert.ok(workspace);
-    const original = "<r><a/><b/></r>";
-    const editor = await showFile(workspace.fsPath, "Restricted.xml", original);
-    const schema = '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="r" type="xs:string"/></xs:schema>';
-    await writeFile(join(workspace.fsPath, "schema.xsd"), schema);
-    const config = vscode.workspace.getConfiguration("csharpFileStructure", editor.document.uri);
-    await config.update("xmlSchemaPath", "schema.xsd", vscode.ConfigurationTarget.Global);
-    assert.equal(vscode.workspace.getConfiguration("csharpFileStructure", editor.document.uri).get("xmlSchemaPath"), "schema.xsd");
-    await item(frame, "Element a").click();
-    const down = frame.getByRole("button", { name: "下へ移動" });
-    await expectAttribute(down, "aria-disabled", "false");
-    await down.press("Enter");
-    const confirmation = page.locator(".monaco-dialog-box");
-    await confirmation.getByRole("button", { name: "移動する" }).waitFor({ timeout: 8_000 });
-    assert.match(await confirmation.innerText(), /未評価/);
-    assert.equal(probe.edits.length, 1);
-    assert.equal(probe.edits[0]?.xsdText, undefined);
-    await page.keyboard.press("Escape");
-    await expectAttribute(down, "aria-disabled", "false");
-    assert.equal(editor.document.getText(), original);
-    console.log("G2-B: restricted workspace verified in VS Code, locally configured XSD did not reach the analyzer.");
-}
-
 async function verifyEditing(page: Page, frame: Frame, root: string, probe: ReturnType<typeof observeView>): Promise<void> {
     const original = "class Editing {\n    void First() {}\n    void Second() {}\n    void Third() {}\n}";
-    const moved = "class Editing {\n    void Second() {}\n    void First() {}\n    void Third() {}\n}";
     const editor = await showFile(root, "Editing.cs", original);
     await expectDocument(frame, "Editing.cs");
     const document = editor.document;
     const first = item(frame, "Method First() void");
     const second = item(frame, "Method Second() void");
-    const down = frame.getByRole("button", { name: "下へ移動" });
-    const dialog = page.locator(".monaco-dialog-box");
     const status = frame.locator("#edit-status");
-    const events: string[] = [];
-    const observer = vscode.workspace.onDidChangeTextDocument(event => {
-        if (event.document === document && event.contentChanges.length) {
-            events.push(event.document.getText());
-        }
+    const originalVersion = document.version;
+    const wrap = frame.getByRole("button", { name: "Regionで囲む" });
+    const name = page.locator(".quick-input-widget input");
+
+    await first.click();
+    await wrap.press("Enter");
+    await name.waitFor({ timeout: 8_000 });
+    await name.press("Escape");
+    await name.waitFor({ state: "hidden" });
+    assert.deepEqual([document.getText(), document.version], [original, originalVersion]);
+
+    await wrap.press("Enter");
+    await name.waitFor({ timeout: 8_000 });
+    const concurrentText = original + "\n// concurrent edit";
+    assert.equal(await editor.edit(builder => builder.insert(document.positionAt(original.length), "\n// concurrent edit")), true);
+    await name.fill("Stale");
+    await name.press("Enter");
+    await until(async () => (await status.textContent())?.includes("変更されたため"), "stale Region plan");
+    assert.equal(document.getText(), concurrentText);
+    await focusSourceEditor(page);
+    await vscode.commands.executeCommand("undo");
+    await until(() => document.getText() === original, "undo concurrent edit");
+
+    await first.click();
+    await second.click({ modifiers: ["Shift"] });
+    await expectAttribute(first, "aria-selected", "true");
+    await expectAttribute(second, "aria-selected", "true");
+    await expectAttribute(wrap, "aria-disabled", "false");
+    const applications = probe.applications;
+    await wrap.press("Enter");
+    await name.waitFor({ timeout: 8_000 });
+    const request = probe.messages.filter(message => message.type === "wrapRegion").at(-1);
+    assert.ok(request);
+    probe.replay(request);
+    await name.fill("   ");
+    await name.press("Enter");
+    await name.waitFor({ timeout: 8_000 });
+    assert.equal(document.getText(), original);
+    await name.fill("  Group  ");
+    await name.press("Enter");
+    const wrapped = "class Editing {\n    #region Group\n    void First() {}\n    void Second() {}\n    #endregion\n    void Third() {}\n}";
+    await until(() => document.getText() === wrapped, "wrapped editor text");
+    assert.equal(probe.applications, applications + 1);
+    const group = item(frame, "Region #region Group");
+    await group.locator(":scope > .row").click();
+    const unwrap = frame.getByRole("button", { name: "Region解除" });
+    await expectAttribute(unwrap, "aria-disabled", "false");
+    const extra = "\n// overlapping editor action";
+    probe.competeAfterApply(async () => {
+        assert.equal(document.getText(), original);
+        assert.equal(await editor.edit(builder => builder.insert(document.positionAt(original.length), extra)), true);
     });
-    try {
-        await first.click();
-        const initialVersion = document.version;
-        await expectAttribute(down, "aria-disabled", "false");
-        await down.press("Enter");
-        await dialog.waitFor({ timeout: 8_000 });
-        await page.keyboard.press("Escape");
-        await expectAttribute(down, "aria-disabled", "false");
-        await expectFocused(down);
-        assert.deepEqual([document.getText(), document.version, events.length], [original, initialVersion, 0]);
+    await unwrap.press("Enter");
+    await until(async () => (await status.textContent())?.includes("構造を更新します"), "post-apply verification failure");
+    assert.equal(document.getText(), original + extra);
+    await focusSourceEditor(page);
+    await vscode.commands.executeCommand("undo");
+    await until(() => document.getText() === original, "undo the overlapping editor action");
+    await vscode.commands.executeCommand("undo");
+    await until(() => document.getText() === wrapped, "undo the overlapping Region edit");
 
-        const beforeMove = probe.edits.length;
-        await down.press("Enter");
-        await dialog.getByRole("button", { name: "移動する" }).waitFor({ timeout: 8_000 });
-        assert.match(await dialog.innerText(), /Editing\.cs.*選択1件.*下/);
-        const request = probe.messages.filter(message => message.type === "move").at(-1);
-        assert.ok(request);
-        probe.replay(request);
-        probe.replay(request);
-        await confirmMove(page);
-        await until(() => document.getText() === moved, "moved editor text");
-        assert.deepEqual(events, [moved]);
-        assert.equal(probe.edits.length, beforeMove + 1);
-        assert.equal(document.version, initialVersion + 1);
-        assert.equal(document.isDirty, true);
-        await expectAttribute(first, "aria-selected", "true");
-        await editorUndoRedo(page, editor, original, moved);
-        await vscode.commands.executeCommand("undo");
-        await until(() => document.getText() === original, "original after the edit fixture undo");
+    await group.locator(":scope > .row").click();
+    await expectAttribute(unwrap, "aria-disabled", "false");
+    await unwrap.press("Enter");
+    await until(() => document.getText() === original, "unwrapped editor text");
+    await editorUndoRedo(page, editor, wrapped, original);
+    await vscode.commands.executeCommand("undo");
+    await until(() => document.getText() === wrapped, "undo of unwrap");
+    await vscode.commands.executeCommand("undo");
+    await until(() => document.getText() === original, "one undo of wrap");
+    await vscode.commands.executeCommand("redo");
+    await until(() => document.getText() === wrapped, "wrap redo");
+    await vscode.commands.executeCommand("undo");
+    await until(() => document.getText() === original, "undo the Region redo");
 
-        const allowStart = async () => {
-            await vscode.commands.executeCommand(showStructureCommandId);
-            await first.click();
-            await expectAttribute(first, "aria-selected", "true");
-            await expectAttribute(down, "aria-disabled", "false");
-            await down.press("Enter");
-            await dialog.getByRole("button", { name: "移動する" }).waitFor({ timeout: 8_000 });
-        };
-        await allowStart();
-        const competing = original + "\n// typed while confirming";
-        assert.equal(await editor.edit(builder => builder.insert(document.positionAt(original.length), "\n// typed while confirming")), true);
-        const changedVersion = document.version;
-        const changes = events.length;
-        await confirmMove(page);
-        await until(async () => (await status.textContent())?.includes("変更されたため"), "stale candidate status");
-        assert.deepEqual([document.getText(), document.version, events.length], [competing, changedVersion, changes]);
-        await vscode.window.showTextDocument(document);
-        await vscode.commands.executeCommand("undo");
-        await until(() => document.getText() === original, "undo of competing user change");
-
-        await allowStart();
-        const selection = probe.messages.filter(message => message.type === "select").at(-1);
-        assert.ok(selection?.type === "select");
-        const secondId = await second.getAttribute("data-id");
-        assert.ok(secondId);
-        probe.replay({ ...selection, id: secondId });
-        await confirmMove(page);
-        await until(async () => (await status.textContent())?.includes("変更されたため"), "changed selection status");
-        assert.equal(document.getText(), original);
-        await allowStart();
-        const beforeConflict = probe.applications;
-        const conflict = "\n// another editor action";
-        probe.competeAfterApply(async () => {
-            assert.equal(document.getText(), moved);
-            assert.equal(await editor.edit(builder => builder.insert(document.positionAt(moved.length), conflict)), true);
-        });
-        await confirmMove(page);
-        await until(async () => (await status.textContent())?.includes("構造を更新します"), "post-apply text mismatch");
-        assert.equal(probe.applications, beforeConflict + 1);
-        assert.equal(document.getText(), moved + conflict);
-        await vscode.window.showTextDocument(document);
-        await vscode.commands.executeCommand("undo");
-        await until(() => document.getText() === moved, "undo only the overlapping user change");
-        await vscode.commands.executeCommand("undo");
-        await until(() => document.getText() === original, "undo the applied move");
-
-        await allowStart();
-        const search = frame.getByRole("textbox", { name: "構造を検索" });
-        await search.evaluate(node => {
-            const input = node as HTMLInputElement;
-            input.value = "Second";
-            input.dispatchEvent(new InputEvent("input", { bubbles: true }));
-        });
-        await frame.locator("#search-notice").waitFor({ timeout: 8_000 });
-        await confirmMove(page);
-        await until(async () => (await status.textContent())?.includes("変更されたため"), "changed search status");
-        assert.equal(document.getText(), original);
-        await search.fill("");
-
-        await allowStart();
-        const other = await showFile(root, "Other.cs", "class Other { }");
-        await confirmMove(page);
-        assert.equal(document.getText(), original);
-        assert.equal(other.document.getText(), "class Other { }");
-        assert.equal(vscode.window.activeTextEditor, other);
-        assert.equal(await frame.locator("#filename-text").textContent(), "Other.cs");
-        await vscode.window.showTextDocument(document);
-
-        await first.click();
-        await second.click({ modifiers: ["Shift"] });
-        await expectAttribute(first, "aria-selected", "true");
-        await expectAttribute(second, "aria-selected", "true");
-        const wrap = frame.getByRole("button", { name: "Regionで囲む" });
-        await expectAttribute(wrap, "aria-disabled", "false");
-        await wrap.press("Enter");
-        const name = page.locator(".quick-input-widget input");
-        await name.waitFor({ timeout: 8_000 });
-        await name.fill("   ");
-        await name.press("Enter");
-        await name.waitFor({ timeout: 8_000 });
-        assert.equal(document.getText(), original);
-        await name.fill("  Group  ");
-        await name.press("Enter");
-        const wrapped = "class Editing {\n    #region Group\n    void First() {}\n    void Second() {}\n    #endregion\n    void Third() {}\n}";
-        await until(() => document.getText() === wrapped, "wrapped editor text");
-        const group = item(frame, "Region #region Group");
-        await group.locator(":scope > .row").click();
-        const unwrap = frame.getByRole("button", { name: "Region解除" });
-        await expectAttribute(unwrap, "aria-disabled", "false");
-        await unwrap.press("Enter");
-        await until(() => document.getText() === original, "unwrapped editor text");
-        await editorUndoRedo(page, editor, wrapped, original);
-        await vscode.commands.executeCommand("undo");
-        await until(() => document.getText() === wrapped, "undo of unwrap");
-        await vscode.commands.executeCommand("undo");
-        await until(() => document.getText() === original, "one undo of wrap");
-        await vscode.commands.executeCommand("redo");
-        await until(() => document.getText() === wrapped, "wrap redo");
-        await vscode.commands.executeCommand("undo");
-
-        await verifyFilePermissionRecovery(page, frame, root, probe);
-
-        await vscode.window.showTextDocument(document);
-        await vscode.commands.executeCommand("workbench.action.files.setActiveEditorReadonlyInSession");
-        const readonlyVersion = document.version;
-        const analyses = probe.requests.length;
-        await allowStart();
-        await confirmMove(page);
-        await until(async () => (await status.textContent())?.includes("構造を更新します"), "session read-only failure");
-        await until(() => probe.requests.slice(analyses).some(entry => entry.snapshot.version === readonlyVersion
-            && entry.snapshot.uri === document.uri.toString()), "analysis after editor failure");
-        assert.deepEqual([document.getText(), document.version], [original, readonlyVersion]);
-        assert.equal(readFileSync(document.uri.fsPath, "utf8"), original);
-        console.log("G3-C/G3-D: real modal cancel/continue, replay, version, selection, search and editor races, post-apply mismatch, wrap/unwrap, filesystem/config/session read-only, reanalysis, Undo/Redo.");
-    } finally {
-        observer.dispose();
-    }
+    await verifyFilePermissionRecovery(frame, root, probe);
+    console.log("G3-D: Region validation, cancellation, stale edit, wrap/unwrap and Undo/Redo.");
 }
 
-async function verifyFilePermissionRecovery(page: Page, frame: Frame, root: string, probe: ReturnType<typeof observeView>): Promise<void> {
-    const original = "class FilePermission {\n    void First() {}\n    void Second() {}\n    #region Group\n    void Third() {}\n    #endregion\n}";
+async function verifyFilePermissionRecovery(frame: Frame, root: string, probe: ReturnType<typeof observeView>): Promise<void> {
     const filename = "FilePermission.cs";
-    const file = join(root, filename);
+    const path = join(root, filename);
+    const source = "class FilePermission { void First() {} void Second() {} }";
     const first = item(frame, "Method First() void");
-    const group = item(frame, "Region #region Group");
-    const down = frame.getByRole("button", { name: "下へ移動" });
+    const second = item(frame, "Method Second() void");
     const wrap = frame.getByRole("button", { name: "Regionで囲む" });
-    const unwrap = frame.getByRole("button", { name: "Region解除" });
-    await writeFile(file, original);
-    await chmod(file, 0o444);
+    const next = frame.getByRole("button", { name: "次のアイテムへ移動" });
+    await writeFile(path, source);
+    await chmod(path, 0o444);
     try {
-        const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
-        const document = editor.document;
-        const version = document.version;
+        const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(path)));
         await expectDocument(frame, filename);
         await first.click();
-        await expectAttribute(down, "title", "下へ移動 — 読み取り専用の文書です");
         await expectAttribute(wrap, "title", "Regionで囲む — 読み取り専用の文書です");
-        const requests = probe.edits.length;
-        const applications = probe.applications;
-        await down.press("Enter");
-        await wrap.press("Enter");
-        await group.locator(":scope > .row").click();
-        await expectAttribute(group, "aria-selected", "true");
-        await expectAttribute(unwrap, "title", "Region解除 — 読み取り専用の文書です");
-        await unwrap.press("Enter");
-        assert.deepEqual([probe.edits.length, probe.applications, document.getText(), document.version],
-            [requests, applications, original, version]);
-
-        await chmod(file, 0o666);
+        await expectAttribute(next, "aria-disabled", "false");
+        await next.press("Enter");
+        await expectAttribute(second, "aria-selected", "true");
+        assert.equal(editor.document.getText(), source);
+        await chmod(path, 0o666);
         probe.reanalyze();
-        await expectAttribute(unwrap, "aria-disabled", "false");
-        await first.click();
-        await expectAttribute(first, "aria-selected", "true");
-        await expectAttribute(down, "aria-disabled", "false");
         await expectAttribute(wrap, "aria-disabled", "false");
-        assert.equal(vscode.window.activeTextEditor, editor);
-        await down.press("Enter");
-        await page.locator(".monaco-dialog-box").getByRole("button", { name: "移動する" }).waitFor();
-        assert.equal(probe.edits.length, requests + 1);
-        await page.keyboard.press("Escape");
-        await expectAttribute(down, "aria-disabled", "false");
-        await expectFocused(down);
-        await wrap.press("Enter");
-        const input = page.locator(".quick-input-widget input");
-        await input.waitFor();
-        await input.press("Escape");
-        await expectAttribute(wrap, "aria-disabled", "false");
-        assert.deepEqual([probe.applications, document.getText(), document.version], [applications, original, version]);
 
-        await chmod(file, 0o444);
-        probe.holdPermission(document.uri);
+        await chmod(path, 0o444);
+        probe.holdPermission(editor.document.uri);
         probe.reanalyze();
         assert.equal(await probe.waitPermission(), true);
-        const other = await showFile(root, "WritableAfterSwitch.cs", original);
+        const other = await showFile(root, "WritableAfterSwitch.cs", source);
         await expectDocument(frame, "WritableAfterSwitch.cs");
         await first.click();
-        await expectAttribute(first, "aria-selected", "true");
-        await expectAttribute(down, "aria-disabled", "false");
+        await expectAttribute(wrap, "aria-disabled", "false");
         probe.releasePermission();
-        await down.press("Enter");
-        await page.locator(".monaco-dialog-box").getByRole("button", { name: "移動する" }).waitFor();
-        assert.equal(probe.edits.at(-1)?.uri, other.document.uri.toString());
-        await page.keyboard.press("Escape");
-        await expectAttribute(down, "aria-disabled", "false");
-        assert.deepEqual([probe.applications, other.document.getText()], [applications, original]);
-        console.log("G3-D R1: same-view chmod recovery and stale permission result isolation verified with real files.");
+        await next.press("Enter");
+        await expectAttribute(second, "aria-selected", "true");
+        await expectAttribute(wrap, "aria-disabled", "false");
+        assert.equal(other.document.getText(), source);
     } finally {
         probe.releasePermission();
-        await chmod(file, 0o666);
+        await chmod(path, 0o666);
     }
 }
 
@@ -495,7 +357,7 @@ async function verifyClearedEditStatus(page: Page, frame: Frame, root: string): 
         });
     });
     const source = "class Notice {\n    void First() {}\n    void Second() {}\n}";
-    const down = frame.getByRole("button", { name: "下へ移動" });
+    const wrap = frame.getByRole("button", { name: "Regionで囲む" });
     const status = frame.locator("#edit-status");
     for (const failure of [false, true]) {
         const filename = failure ? "FailedEdit.cs" : "RejectedEdit.cs";
@@ -505,11 +367,11 @@ async function verifyClearedEditStatus(page: Page, frame: Frame, root: string): 
             await vscode.commands.executeCommand("workbench.action.files.setActiveEditorReadonlyInSession");
         }
         await item(frame, "Method First() void").click();
-        await expectAttribute(down, "aria-disabled", "false");
-        await down.press("Enter");
-        if (failure) {
-            await confirmMove(page);
-        }
+        await expectAttribute(wrap, "aria-disabled", "false");
+        await wrap.press("Enter");
+        const name = page.locator(".quick-input-widget input");
+        await name.fill("Region");
+        await name.press("Enter");
         const expected = failure ? "構造を更新します" : "プリプロセッサ";
         await until(async () => (await status.textContent())?.includes(expected), "the visible edit result");
         await body.evaluate(node => node.setAttribute("data-empty-edit-status", "unobserved"));
@@ -528,11 +390,6 @@ async function verifyClearedEditStatus(page: Page, frame: Frame, root: string): 
     console.log("G3-D R2: target:null Host messages and Webview cleared after refusal and apply failure.");
 }
 
-export async function confirmMove(page: Page): Promise<void> {
-    await page.locator(".monaco-dialog-box").getByRole("button", { name: "移動する" }).click({ timeout: 8_000 });
-}
-
-/** Gives the Undo and Redo commands to the source editor after a Webview interaction. */
 export async function focusSourceEditor(page: Page): Promise<void> {
     await page.locator(".editor-instance .view-line:visible").first().click({ timeout: 10_000 });
     await page.waitForFunction(() => Boolean(document.activeElement?.closest(".editor-instance")),
@@ -551,116 +408,42 @@ async function editorUndoRedo(page: Page, editor: vscode.TextEditor, before: str
     await until(() => editor.document.getText() === after, "editor Redo");
 }
 
-async function verifyXamlEditing(page: Page, frame: Frame, root: string, probe: ReturnType<typeof observeView>): Promise<void> {
-    const editor = await showFile(root, "Layers.xaml", '<Grid xmlns:p="urn:wpf"><p:Border/><p:Button/></Grid>');
-    const border = item(frame, "Element p:Border");
-    const down = frame.getByRole("button", { name: "下へ移動" });
-    await border.click();
-    await expectAttribute(down, "aria-disabled", "false");
-    await down.press("Enter");
-    const dialog = page.locator(".monaco-dialog-box");
-    await dialog.getByRole("button", { name: "移動する" }).waitFor({ timeout: 8_000 });
-    assert.match(await dialog.innerText(), /描画順や画面の動作/);
-    await confirmMove(page);
-    await until(() => editor.document.getText() === '<Grid xmlns:p="urn:wpf"><p:Button/><p:Border/></Grid>', "XAML editor swap");
-    const blocked = '<Grid xmlns:p="urn:wpf"><p:Border/><p:Button><p:Button.Resources/></p:Button></Grid>';
-    const next = await showFile(root, "ResourceOrder.xaml", blocked);
-    await expectDocument(frame, "ResourceOrder.xaml");
-    await border.click();
-    await expectAttribute(border, "aria-selected", "true");
-    await expectAttribute(down, "title", "下へ移動 — リソースの定義順と参照関係を保つため、この要素は移動できません");
-    const requests = probe.edits.length;
-    await down.press("Enter");
-    assert.equal(probe.edits.length, requests);
-    assert.equal(next.document.getText(), blocked);
-    console.log("G2-B: real XAML warning and exchange, with alias-qualified resource definitions blocking the adjacent action.");
-}
+async function verifyAdjacentSelection(frame: Frame, root: string, probe: ReturnType<typeof observeView>): Promise<void> {
+    const cases = [
+        ["Selection.cs", "class Selection { int first; int second; }", "Field first int", "Field second int"],
+        ["Selection.xaml", "<Root><First/><Second/></Root>", "Element First", "Element Second"],
+        ["Selection.xml", "<root><first/><second/></root>", "Element first", "Element second"],
+    ] as const;
+    const previous = frame.getByRole("button", { name: "前のアイテムへ移動" });
+    const next = frame.getByRole("button", { name: "次のアイテムへ移動" });
+    const search = frame.getByRole("textbox", { name: "構造を検索" });
+    for (const [filename, text, firstLabel, secondLabel] of cases) {
+        const editor = await showFile(root, filename, text);
+        await expectDocument(frame, filename);
+        const version = editor.document.version;
+        const requests = probe.edits.length;
+        const first = item(frame, firstLabel);
+        const second = item(frame, secondLabel);
+        await first.click();
+        const sourceSelection = selectionText(editor);
+        await next.press("Enter");
+        await expectAttribute(second, "aria-selected", "true");
+        await expectAttribute(first, "aria-selected", "false");
+        await expectFocused(next);
+        await expectAttribute(next, "aria-disabled", "true");
+        await previous.press("Enter");
+        await expectAttribute(first, "aria-selected", "true");
+        assert.equal(selectionText(editor), sourceSelection);
 
-async function verifyLocalSchema(page: Page, frame: Frame, root: string, probe: ReturnType<typeof observeView>): Promise<void> {
-    assert.equal(vscode.workspace.isTrusted, true);
-    const workspace = vscode.workspace.workspaceFolders?.[0]?.uri;
-    assert.ok(workspace);
-    const original = '<r><a/><b/></r>';
-    const editor = await showFile(workspace.fsPath, "Edit.xml", original);
-    const document = editor.document;
-    const schema = '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="r">'
-        + '<xs:complexType><xs:sequence><xs:element name="b"/><xs:element name="a"/>'
-        + '</xs:sequence></xs:complexType></xs:element></xs:schema>';
-    const config = vscode.workspace.getConfiguration("csharpFileStructure", document.uri);
-    const update = (value: string | undefined) => config.update("xmlSchemaPath", value, vscode.ConfigurationTarget.Workspace);
-    const dialog = page.locator(".monaco-dialog-box");
-    const down = frame.getByRole("button", { name: "下へ移動" });
-    const status = frame.locator("#edit-status");
-    const file = join(workspace.fsPath, "schema.xsd");
-    const server = createServer((_request, response) => {
-        requests++;
-        response.end(schema);
-    });
-    let requests = 0;
-    await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
-    const endpoint = server.address();
-    assert.ok(endpoint && typeof endpoint !== "string");
-    try {
-        await item(frame, "Element a").click();
-        await expectAttribute(down, "aria-disabled", "false");
-        await mkdir(join(root, "outside"));
-        await writeFile(join(root, "outside", "schema.xsd"), schema);
-        await symlink(join(root, "outside"), join(workspace.fsPath, "outside"), process.platform === "win32" ? "junction" : "dir");
-        await writeFile(join(workspace.fsPath, "bytes.xsd"), Buffer.from([0xC3, 0x28]));
-        await writeFile(file, schema.replace("<xs:element", `<xs:include schemaLocation="http://127.0.0.1:${endpoint.port}/external.xsd"/><xs:element`));
-        for (const [setting, sent] of [
-            [undefined, false], ["../outside/schema.xsd", false], ["outside/schema.xsd", false],
-            [join(root, "outside", "schema.xsd"), false],
-            [`http://127.0.0.1:${endpoint.port}/configured.xsd`, false],
-            ["bytes.xsd", false], ["schema.xsd", true],
-        ] as const) {
-            await update(setting);
-            await down.press("Enter");
-            await dialog.getByRole("button", { name: "移動する" }).waitFor({ timeout: 8_000 });
-            assert.match(await dialog.innerText(), /未評価/);
-            assert.equal(probe.edits.at(-1)?.xsdText !== undefined, sent);
-            await page.keyboard.press("Escape");
-            await expectAttribute(down, "aria-disabled", "false");
-        }
-        await writeFile(file, schema.replace('name="b"', 'name="c"'));
-        await down.press("Enter");
-        await until(async () => (await status.textContent())?.includes("XMLスキーマに適合しない"), "XSD violation refusal");
-        assert.equal(await dialog.count(), 0);
-
-        await writeFile(file, schema);
-        await down.press("Enter");
-        await dialog.getByRole("button", { name: "移動する" }).waitFor({ timeout: 8_000 });
-        assert.match(await dialog.innerText(), /スキーマに適合/);
-        await writeFile(file, schema + "\n");
-        await confirmMove(page);
-        await until(async () => (await status.textContent())?.includes("変更されたため"), "changed schema contents");
-        assert.equal(document.getText(), original);
-        await expectAttribute(down, "aria-disabled", "false");
-        await down.press("Enter");
-        await dialog.getByRole("button", { name: "移動する" }).waitFor({ timeout: 8_000 });
-        await update(undefined);
-        await confirmMove(page);
-        await until(async () => (await status.textContent())?.includes("変更されたため"), "changed schema configuration");
-        assert.equal(document.getText(), original);
-        await update("schema.xsd");
-        await expectAttribute(down, "aria-disabled", "false");
-        await down.press("Enter");
-        await confirmMove(page);
-        await until(() => document.getText() === "<r><b/><a/></r>", "schema validated swap");
-        const hint = `<r xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://127.0.0.1:${endpoint.port}/hint.xsd"><a/><b/></r>`;
-        const hinted = await showFile(workspace.fsPath, "IgnoredHint.xml", hint);
-        await expectDocument(frame, "IgnoredHint.xml");
-        await item(frame, "Element a").click();
-        await expectAttribute(item(frame, "Element a"), "aria-selected", "true");
-        await expectAttribute(down, "aria-disabled", "false");
-        await down.press("Enter");
-        await confirmMove(page);
-        await until(() => hinted.document.getText() === hint.replace("<a/><b/>", "<b/><a/>"), "document schema hint ignored");
-        assert.equal(requests, 0);
-        console.log("G2-B/G3-C: trusted schema, invalid order, schema path/content change, outside junction, absolute/URL/traversal, invalid UTF-8, ignored hints and zero external XSD requests.");
-    } finally {
-        await update(undefined);
-        await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+        await search.fill(secondLabel.includes("Second") ? "Second" : "second");
+        await first.waitFor({ state: "hidden" });
+        await second.waitFor();
+        await next.press("Enter");
+        await expectAttribute(frame.getByRole("treeitem").first(), "aria-selected", "true");
+        await next.press("Enter");
+        await expectAttribute(second, "aria-selected", "true");
+        assert.deepEqual([editor.document.getText(), editor.document.version, probe.edits.length], [text, version, requests]);
+        await search.fill("");
     }
 }
 
@@ -673,8 +456,6 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     const nested = item(frame, "Region #region Nested");
     const search = frame.getByRole("textbox", { name: "構造を検索" });
     const toolbar = frame.getByRole("toolbar");
-    const moveUp = toolbar.getByRole("button", { name: "上へ移動" });
-    const moveDown = toolbar.getByRole("button", { name: "下へ移動" });
     const toggle = toolbar.getByRole("button", { name: "自動移動" });
     const beforeEdit = editor.document.getText();
     const selectionCount = () => frame.locator('[role="treeitem"][aria-selected="true"]').count();
@@ -685,21 +466,16 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     await expectAttribute(toggle, "aria-pressed", "true");
     await toggle.locator(".codicon-target").waitFor();
     await toolbar.getByRole("button", { name: "出力…" }).locator(".codicon-export").waitFor();
-    assert.equal(await region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle), "solid");
+    assert.equal(await region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle), "none");
     const settings = vscode.workspace.getConfiguration("csharpFileStructure");
     const preference = settings.inspect<boolean>("showRegionFrames")?.globalValue;
-    try {
-        await settings.update("showRegionFrames", false, vscode.ConfigurationTarget.Global);
-        await until(() => region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle === "none"), "region frames disabled");
-    } finally {
-        await settings.update("showRegionFrames", preference, vscode.ConfigurationTarget.Global);
-    }
-    await until(() => region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle === "solid"), "region frames restored");
     const workbench = vscode.workspace.getConfiguration("workbench");
     const previousColors = workbench.inspect<Record<string, string>>("colorCustomizations")?.globalValue;
     const methodIcon = alpha.locator(".kind-icon");
     const initialIconColor = await methodIcon.evaluate(node => getComputedStyle(node).color);
     try {
+        await settings.update("showRegionFrames", true, vscode.ConfigurationTarget.Global);
+        await until(() => region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle === "solid"), "region frames enabled");
         await workbench.update("colorCustomizations", { ...previousColors,
             "csharpFileStructure.methodIconForeground": "#123456",
             "csharpFileStructure.nameForeground": "#234567",
@@ -714,7 +490,9 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
         assert.equal(await region.evaluate(node => getComputedStyle(node, "::after").borderTopColor), "rgb(86, 120, 154)");
     } finally {
         await workbench.update("colorCustomizations", previousColors, vscode.ConfigurationTarget.Global);
+        await settings.update("showRegionFrames", preference, vscode.ConfigurationTarget.Global);
     }
+    await until(() => region.evaluate(node => getComputedStyle(node, "::after").borderTopStyle === "none"), "region frames restored off");
     await until(async () => await methodIcon.evaluate(node => getComputedStyle(node).color) === initialIconColor, "default icon color restored");
     await nested.locator(":scope > .row .disclosure").click();
     await region.locator(":scope > .row .disclosure").click();
@@ -726,8 +504,6 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     await gamma.click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
     await until(async () => await selectionCount() === 2, "non-contiguous selection");
     assert.equal(selectionText(editor), "Alpha");
-    assert.match(await moveUp.getAttribute("title") ?? "", /同じ階層の連続/);
-    await moveUp.click({ force: true });
 
     await alpha.click({ modifiers: ["Shift"] });
     await until(async () => await selectionCount() === 3, "shift-click range including Beta");
@@ -740,7 +516,6 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     await expectFocused(nested);
     await nested.press("Space");
     await expectAttribute(nested, "aria-selected", "true");
-    assert.match(await moveDown.getAttribute("title") ?? "", /同じ階層の連続/);
     await nested.press("ArrowLeft");
     await expectFocused(region);
     await region.press("ArrowLeft");
@@ -773,15 +548,12 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     await expectAttribute(nested, "aria-expanded", "true");
     assert.deepEqual(await frame.getByRole("treeitem", { name: /Method Over/ }).evaluateAll(nodes =>
         nodes.map(node => node.getAttribute("aria-label"))), ["Method Over(int value) int", "Method Over(string value) string"]);
-    await expectAttribute(moveUp, "aria-disabled", "true");
-    assert.match(await moveUp.getAttribute("title") ?? "", /検索中/);
-    await moveUp.click({ force: true });
     await search.press("Escape");
     await alpha.waitFor();
     await expectAttribute(alpha, "aria-selected", "false");
     await expectAttribute(region, "aria-expanded", "false");
     assert.equal(await selectionCount(), 1, "only the still-visible selected Region survives");
-    assert.equal(probe.messages.some(message => ["move", "wrapRegion", "unwrapRegion", "export"].includes(message.type)), false);
+    assert.equal(probe.messages.some(message => ["wrapRegion", "unwrapRegion", "export"].includes(message.type)), false);
     assert.equal(editor.document.getText(), beforeEdit);
     await toggle.click();
     await expectAttribute(toggle, "aria-pressed", "false");
@@ -898,26 +670,23 @@ async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<Fram
             const longRow = item(frame, /VeryLongSignature/);
             const expand = frame.getByRole("button", { name: "全展開" });
             const collapse = frame.getByRole("button", { name: "全折りたたみ" });
-            const move = frame.getByRole("button", { name: "上へ移動" });
+            const previous = frame.getByRole("button", { name: "前のアイテムへ移動" });
             const search = frame.getByRole("textbox", { name: "構造を検索" });
             const tree = frame.getByRole("tree", { name: "構造" });
             await expand.focus();
             await expand.press("ArrowRight");
             await expectFocused(collapse);
             await collapse.press("ArrowRight");
-            await expectFocused(move);
-            await expectAttribute(move, "aria-disabled", "true");
-            await expectAttribute(move, "aria-describedby", "moveUp-reason");
-            assert.match(await frame.locator("#toolbar-reason").innerText(), /選択/);
-            await move.press("Tab");
+            await expectFocused(previous);
+            await expectAttribute(previous, "aria-describedby", "previousItem-reason");
+            await previous.press("Tab");
             await expectFocused(search);
             await search.press("Shift+Tab");
-            await expectFocused(move);
-            await move.press("Tab");
+            await expectFocused(previous);
+            await previous.press("Tab");
             await expectFocused(search);
             await search.press("Tab");
-            await expectFocused(item(frame, "Class Demo"));
-            await item(frame, "Class Demo").press("End");
+            await page.keyboard.press("End");
             await expectFocused(longRow);
             const measurement = await frame.evaluate(async () => {
                 await document.fonts.ready;
@@ -956,31 +725,21 @@ async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<Fram
             await page.keyboard.press("Shift+Tab");
             await expectFocused(search);
             await page.keyboard.press("Shift+Tab");
-            await expectFocused(move);
-            await expectAttribute(move, "aria-disabled", "false");
+            await expectFocused(previous);
+            await expectAttribute(previous, "aria-disabled", "false");
 
-            const beforeCancel = editor.document.version;
+            const version = editor.document.version;
             await page.keyboard.press("Enter");
-            const dialog = page.locator(".monaco-dialog-box");
-            const confirm = dialog.getByRole("button", { name: "移動する", exact: true });
-            const cancel = dialog.getByRole("button", { name: /^(Cancel|キャンセル)$/ });
-            await confirm.waitFor({ timeout: 8_000 });
-            assert.match(await dialog.innerText(), /選択1件を上へ移動しますか/);
-            assert.match(await dialog.innerText(), /宣言順が変わります/);
-            for (let tab = 0; tab < 6 && !await cancel.evaluate(node => node === document.activeElement); tab++) {
-                await page.keyboard.press("Tab");
-            }
-            await expectFocused(cancel);
-            await page.keyboard.press("Enter");
-            await dialog.waitFor({ state: "hidden" });
-            await expectFocused(move);
-            assert.equal(editor.document.version, beforeCancel);
+            const beta = item(frame, "Method Beta() void");
+            await expectAttribute(beta, "aria-selected", "true");
+            await expectFocused(previous);
+            assert.equal(editor.document.version, version);
             await page.keyboard.press("Tab");
             await expectFocused(search);
             await page.keyboard.press("Tab");
-            await expectFocused(gamma);
+            await expectFocused(beta);
             await page.keyboard.press("Space");
-            await expectAttribute(gamma, "aria-selected", "false");
+            await expectAttribute(beta, "aria-selected", "false");
             await page.keyboard.press("Home");
             await expectFocused(item(frame, "Class Demo"));
             assert.match(editor.document.getText(), /VeryLongSignature/);
@@ -990,7 +749,7 @@ async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<Fram
                     sha: process.env.CSHARP_FILE_STRUCTURE_SHA, cases: completed, status: completed.length === 6 ? "pass" : "incomplete",
                 }, null, 2));
             }
-            console.log(`G3-F: ${className}, ${width}px, toolbar, search, tree, confirmation, cancellation and focus verified.`);
+            console.log(`G3-F: ${className}, ${width}px, toolbar, search, tree, adjacent selection and focus verified.`);
         }
     }
     const root = item(frame, "Class Demo");
@@ -1021,23 +780,23 @@ async function verifyReadonlySetting(frame: Frame, root: string, probe: ReturnTy
         const selected = item(frame, "Method First() void");
         await selected.click();
         await expectAttribute(selected, "aria-selected", "true");
-        const move = frame.getByRole("button", { name: "下へ移動" });
-        await expectAttribute(move, "aria-disabled", "true");
-        await expectAttribute(move, "title", `下へ移動 — ${reason}`);
-        await expectAttribute(move, "aria-describedby", "moveDown-reason");
-        assert.equal(await frame.locator("#moveDown-reason").textContent(), reason);
-        await move.focus();
-        await expectFocused(move);
+        const wrap = frame.getByRole("button", { name: "Regionで囲む" });
+        await expectAttribute(wrap, "aria-disabled", "true");
+        await expectAttribute(wrap, "title", `Regionで囲む — ${reason}`);
+        await expectAttribute(wrap, "aria-describedby", "wrapRegion-reason");
+        assert.equal(await frame.locator("#wrapRegion-reason").textContent(), reason);
+        await wrap.focus();
+        await expectFocused(wrap);
         assert.equal(await frame.locator("#toolbar-reason").innerText(), reason);
         const requestCount = probe.messages.length;
-        await move.press("Enter");
-        assert.equal(probe.messages.slice(requestCount).some(message => message.type === "move"), false);
+        await wrap.press("Enter");
+        assert.equal(probe.messages.slice(requestCount).some(message => message.type === "wrapRegion"), false);
 
         // The open document reflects configuration changes without a file switch or a text edit.
         await configuration.update("readonlyExclude", include, target);
-        await expectAttribute(move, "title", "下へ移動");
+        await expectAttribute(wrap, "title", "Regionで囲む");
         await configuration.update("readonlyExclude", undefined, target);
-        await expectAttribute(move, "title", `下へ移動 — ${reason}`);
+        await expectAttribute(wrap, "title", `Regionで囲む — ${reason}`);
         assert.equal(editor.document.getText(), source);
         assert.equal(editor.document.isDirty, false);
         console.log("R1/G3-F: writable C# file marked read-only by files.readonlyInclude; pointer, keyboard, ARIA and live exclusion verified.");

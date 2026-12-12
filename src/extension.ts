@@ -64,9 +64,6 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
         }),
         vscode.workspace.onDidChangeConfiguration(event => {
             const uri = vscode.window.activeTextEditor?.document.uri;
-            if (event.affectsConfiguration("csharpFileStructure.xmlSchemaPath", uri)) {
-                provider.schemaConfigurationChanged();
-            }
             if (event.affectsConfiguration("files.readonlyInclude", uri)
                 || event.affectsConfiguration("files.readonlyExclude", uri)) {
                 provider.invalidateEdit();
@@ -79,7 +76,6 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
                 provider.publish();
             }
         }),
-        vscode.workspace.onDidGrantWorkspaceTrust(() => provider.schemaConfigurationChanged()),
         vscode.window.registerWebviewViewProvider(structureViewId, provider),
         vscode.commands.registerCommand(showStructureCommandId, async () => {
             await vscode.commands.executeCommand(`${structureViewId}.focus`);

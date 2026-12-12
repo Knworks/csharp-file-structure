@@ -220,6 +220,20 @@ export class StructureService {
         }
     }
 
+    /** Replaces the selection with the adjacent visible row without editing the document. */
+    public stepSelection(direction: "previous" | "next"): void {
+        const id = this.selectionDestination(direction);
+        if (id !== undefined) {
+            this.select(id, "single");
+        }
+    }
+
+    private selectionDestination(direction: "previous" | "next"): string | undefined {
+        const focused = this.selected.size && this.focus ? this.visible.get(this.focus) : undefined;
+        const step = direction === "previous" ? -1 : 1;
+        return focused ? this.order[focused.index + step] : this.order.at(step === 1 ? 0 : -1);
+    }
+
     public rememberScroll(id: string, offset: number): void {
         if (this.visible.has(id)) {
             this.scroll = { id, offset };
@@ -366,16 +380,6 @@ export class StructureService {
         return parent;
     }
 
-    private insideXamlResource(parent: StructureNode | undefined): boolean {
-        while (parent) {
-            if (isXamlResource(parent)) {
-                return true;
-            }
-            parent = this.findNode(parent.id)?.parent;
-        }
-        return false;
-    }
-
     private reasons(): Record<ToolbarAction, string> {
         let canOpen = false;
         let canClose = false;
@@ -395,8 +399,10 @@ export class StructureService {
         const reasons = {
             expandAll: canOpen ? "" : unavailable || "展開できる項目がありません",
             collapseAll: canClose ? "" : unavailable || "折りたためる項目がありません",
-            moveUp: edit,
-            moveDown: edit,
+            previousItem: unavailable || (this.selectionDestination("previous") === undefined
+                ? this.order.length ? "表示項目の先頭です" : "表示項目がありません" : ""),
+            nextItem: unavailable || (this.selectionDestination("next") === undefined
+                ? this.order.length ? "表示項目の末尾です" : "表示項目がありません" : ""),
             wrapRegion: edit,
             unwrapRegion: edit,
             export: partial || (this.filteredRoots.length ? "" : "出力できる構造がありません"),
@@ -413,28 +419,12 @@ export class StructureService {
         const end = indices.at(-1) ?? start;
         const continuous = indices.length === this.selected.size && end - start + 1 === indices.length;
         const csharp = first.node.kind !== "Element";
-        const path = this.document?.path.toLowerCase() ?? "";
-        const xaml = !csharp && (this.document?.uri.startsWith("untitled:")
-            ? this.document.languageId === "xaml"
-            : path.endsWith(".xaml") || (!path.endsWith(".xml") && this.document?.languageId === "xaml"));
         const selection = first.siblings.slice(start, end + 1);
         const rangeReason = !continuous ? "同じ階層の連続した項目を選択してください"
             : this.selected.size > 128 ? "選択できる編集単位は128件までです" : "";
-        const movable = (node: StructureNode): boolean => node.kind === "Element" || node.kind === "MethodDeclaration"
-            && node.children.length === 0 || node.kind === "Region" && node.children.length > 0 && node.children.every(movable);
         const container = this.containerOf(first.parent);
         const inType = container !== undefined && ["ClassDeclaration", "StructDeclaration", "InterfaceDeclaration",
             "RecordDeclaration", "RecordStructDeclaration"].includes(container.kind);
-        const resourceReason = "リソースの定義順と参照関係を保つため、この要素は移動できません";
-        const moveReason = rangeReason || (!first.parent ? "最上位の項目は移動できません"
-            : csharp && !inType ? "型内のメソッドまたはRegionを選択してください"
-                : xaml && (this.insideXamlResource(first.parent) || selection.some(containsXamlResource)) ? resourceReason
-                    : selection.some(node => !movable(node)) ? "移動できない種類の項目が選択されています" : "");
-        const directionReason = (neighbor: StructureNode | undefined, boundary: string): string =>
-            moveReason || (!neighbor ? boundary : xaml && containsXamlResource(neighbor) ? resourceReason
-                : movable(neighbor) ? "" : "隣接する項目は移動できません");
-        reasons.moveUp = directionReason(first.siblings[start - 1], "この階層の先頭です");
-        reasons.moveDown = directionReason(first.siblings[end + 1], "この階層の末尾です");
         reasons.wrapRegion = !csharp ? "C#の文書が必要です" : rangeReason || (inType
             && selection.every(node => node.kind !== "Region" && node.kind !== "EnumMemberDeclaration")
             ? "" : "同じ階層の連続したC#メンバーを選択してください");
@@ -470,13 +460,4 @@ export class StructureService {
             }
         }
     }
-}
-
-function isXamlResource(node: StructureNode): boolean {
-    const localName = node.name.slice(node.name.lastIndexOf(":") + 1);
-    return localName === "ResourceDictionary" || localName.endsWith(".Resources");
-}
-
-function containsXamlResource(node: StructureNode): boolean {
-    return isXamlResource(node) || node.children.some(containsXamlResource);
 }

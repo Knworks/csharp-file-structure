@@ -17,10 +17,10 @@ export interface ViewTarget {
     readonly revision: number;
 }
 
-export type ToolbarAction = "expandAll" | "collapseAll" | "moveUp" | "moveDown"
+export type ToolbarAction = "expandAll" | "collapseAll" | "previousItem" | "nextItem"
     | "wrapRegion" | "unwrapRegion" | "export";
 
-export type EditAction = Extract<ToolbarAction, "moveUp" | "moveDown" | "wrapRegion" | "unwrapRegion">;
+export type EditAction = Extract<ToolbarAction, "wrapRegion" | "unwrapRegion">;
 export type DialogAction = EditAction | "export";
 
 export interface ViewState {
@@ -60,7 +60,7 @@ export type ViewMessage = { readonly type: "ready" | "toggleAutoNavigate" }
         | { readonly type: "retry" }
         | { readonly type: "export"; readonly query: string }
         | { readonly type: "wrapRegion" | "unwrapRegion"; readonly ids: readonly string[] }
-        | { readonly type: "move"; readonly direction: "up" | "down"; readonly ids: readonly string[] }
+        | { readonly type: "stepSelection"; readonly direction: "previous" | "next" }
         | { readonly type: "filter"; readonly query: string }
         | { readonly type: "select"; readonly id: string; readonly mode: SelectionMode }
         | { readonly type: "navigate"; readonly id: string; readonly mode: "enter" | "doubleClick" }

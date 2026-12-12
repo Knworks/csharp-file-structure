@@ -1,7 +1,7 @@
 {
   "name": "csharp-file-structure",
   "displayName": "C# File Structure",
-  "description": "Shows and reorganizes the structure of the active C#, XAML, or XML file.",
+  "description": "Shows the structure of the active C#, XAML, or XML file and supports C# region editing.",
   "version": "0.0.1",
   "publisher": "knworks",
   "private": true,
@@ -52,15 +52,9 @@
         },
         "csharpFileStructure.showRegionFrames": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "scope": "application",
           "description": "Draw an outline around each region and its visible contents in the structure view."
-        },
-        "csharpFileStructure.xmlSchemaPath": {
-          "type": "string",
-          "default": "",
-          "scope": "resource",
-          "description": "Workspace-relative path to a local XSD used to validate XML moves in a trusted workspace."
         }
       }
     },
@@ -134,9 +128,7 @@
   },
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": "limited",
-      "description": "XML moves do not read local schema files in untrusted workspaces.",
-      "restrictedConfigurations": ["csharpFileStructure.xmlSchemaPath"]
+      "supported": true
     }
   },
   "scripts": {

@@ -5,10 +5,10 @@ import * as vscode from "vscode";
 import type { ExtensionApi } from "../../../src/extension";
 import { extensionId, showStructureCommandId } from "../../../src/identifiers";
 import { waitForAnalysis } from "./index";
-import { confirmMove, connectToWorkbench, findStructureView, focusSourceEditor } from "./viewProbe";
+import { connectToWorkbench, findStructureView, focusSourceEditor } from "./viewProbe";
 
 const before = "class InstalledAnalyzer {\n    void NativeMethod() {}\n    void NextMethod() {}\n}\n";
-const after = "class InstalledAnalyzer {\n    void NextMethod() {}\n    void NativeMethod() {}\n}\n";
+const after = "class InstalledAnalyzer {\n    void NativeMethod() {}\n    #region Installed\n    void NextMethod() {}\n    #endregion\n}\n";
 
 /** Exercises the installed extension and the bundled analyzer with a sterile .NET environment. */
 export async function run(): Promise<void> {
@@ -62,14 +62,18 @@ export async function run(): Promise<void> {
         const [page, frame] = await findStructureView(browser);
         const first = frame.getByRole("treeitem", { name: "Method NativeMethod() void", exact: true });
         await first.click({ timeout: 10_000 });
-        const move = frame.getByRole("button", { name: "下へ移動", exact: true });
-        await frame.locator('#moveDown[aria-disabled="false"]').waitFor({ timeout: 10_000 });
         const initialVersion = document.version;
-        await move.press("Enter");
-        await confirmMove(page);
-        const applied = await analyze("Installed move", initialVersion + 1);
+        await frame.getByRole("button", { name: "次のアイテムへ移動", exact: true }).press("Enter");
+        await frame.getByRole("treeitem", { name: "Method NextMethod() void", exact: true, selected: true }).waitFor();
+        assert.equal(document.version, initialVersion);
+        assert.equal(document.getText(), before);
+        await frame.getByRole("button", { name: "Regionで囲む", exact: true }).press("Enter");
+        const name = page.locator(".quick-input-widget input");
+        await name.fill("Installed");
+        await name.press("Enter");
+        const applied = await analyze("Installed Region creation", initialVersion + 1);
         assert.equal(document.getText(), after);
-        assert.deepEqual(applied.roots[0]?.children.map(node => node.name), ["NextMethod", "NativeMethod"]);
+        assert.deepEqual(applied.roots[0]?.children.map(node => node.name), ["NativeMethod", "Installed"]);
         const appliedVersion = document.version;
         await focusSourceEditor(page);
         await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");

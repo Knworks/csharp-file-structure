@@ -45,8 +45,8 @@ export function renderWebviewHtml(options: WebviewHtmlOptions): string {
                     ${tool("collapseAll", "全折りたたみ", "collapse-all")}
                 </div>
                 <div class="tool-group">
-                    ${tool("moveUp", "上へ移動", "arrow-up")}
-                    ${tool("moveDown", "下へ移動", "arrow-down")}
+                    ${tool("previousItem", "前のアイテムへ移動", "arrow-up")}
+                    ${tool("nextItem", "次のアイテムへ移動", "arrow-down")}
                 </div>
                 <div class="tool-group">
                     ${tool("wrapRegion", "Regionで囲む", "symbol-snippet")}

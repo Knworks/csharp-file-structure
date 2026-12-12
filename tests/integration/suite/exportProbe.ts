@@ -128,7 +128,7 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
         await ready();
         await frame.getByRole("button", { name: "全展開" }).click();
         await first.click();
-        await frame.locator('#moveDown[title*="読み取り専用"]').waitFor();
+        await frame.locator('#wrapRegion[title*="読み取り専用"]').waitFor();
         await frame.getByRole("button", { name: "全折りたたみ" }).click();
         await first.waitFor({ state: "hidden" });
 

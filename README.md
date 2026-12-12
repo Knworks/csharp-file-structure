@@ -2,7 +2,7 @@
 
 ## 🏷️ Overview
 
-C# File Structure is a VS Code extension in early development. It is designed to help you explore, navigate, and reorganize the active C#, XAML, or XML file from a single view.
+C# File Structure is a VS Code extension in early development. It helps you explore the active C#, XAML, or XML file, navigate its structure, and edit C# regions from a single view.
 
 ## 🚀 Quick Start
 
@@ -28,7 +28,7 @@ npm run test:integration
 The first release is planned to include the following features.
 
 - Browse and search a structure tree for the active file, then jump to a declaration or element in the editor.
-- Move selected declarations or elements up or down in the source file.
+- Select the previous or next visible item, including in filtered results and read-only files.
 - Create or remove C# `#region` blocks.
 - Export the filtered tree to a file or copy it to the clipboard as plain text, XML, or HTML.
 
@@ -40,7 +40,7 @@ The Structure view displays the active file as a tree of C# declarations and reg
 
 ## ⚙️ Settings
 
-Use `csharpFileStructure.showRegionFrames` to show or hide region frames. Frames are enabled by default.
+Use `csharpFileStructure.showRegionFrames` to show or hide region frames. Frames are disabled by default.
 
 Set these colors under `workbench.colorCustomizations` in VS Code's `settings.json`.
 
