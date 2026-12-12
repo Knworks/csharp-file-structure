@@ -70,152 +70,112 @@
           "scope": "application",
           "description": "Draw an outline around each region and its visible contents in the structure view."
         },
-        "csharpFileStructure.colors.iconForeground": {
-          "type": "string",
-          "default": "",
-          "scope": "application",
-          "pattern": "^$|^#[0-9A-Fa-f]{6}$",
-          "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
-          "markdownDescription": "Default symbol icon color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
-        },
-        "csharpFileStructure.colors.fieldIconForeground": {
-          "type": "string",
-          "default": "",
-          "scope": "application",
-          "pattern": "^$|^#[0-9A-Fa-f]{6}$",
-          "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
-          "markdownDescription": "Field and constant icon color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
-        },
-        "csharpFileStructure.colors.propertyIconForeground": {
-          "type": "string",
-          "default": "",
-          "scope": "application",
-          "pattern": "^$|^#[0-9A-Fa-f]{6}$",
-          "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
-          "markdownDescription": "Property and indexer icon color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
-        },
-        "csharpFileStructure.colors.methodIconForeground": {
-          "type": "string",
-          "default": "",
-          "scope": "application",
-          "pattern": "^$|^#[0-9A-Fa-f]{6}$",
-          "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
-          "markdownDescription": "Method, constructor, destructor, and operator icon color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
-        },
-        "csharpFileStructure.colors.regionForeground": {
-          "type": "string",
-          "default": "",
-          "scope": "application",
-          "pattern": "^$|^#[0-9A-Fa-f]{6}$",
-          "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
-          "markdownDescription": "Region name color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
-        },
-        "csharpFileStructure.colors.nameForeground": {
-          "type": "string",
-          "default": "",
-          "scope": "application",
-          "pattern": "^$|^#[0-9A-Fa-f]{6}$",
-          "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
-          "markdownDescription": "Symbol name and signature color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
-        },
-        "csharpFileStructure.colors.typeForeground": {
-          "type": "string",
-          "default": "",
-          "scope": "application",
-          "pattern": "^$|^#[0-9A-Fa-f]{6}$",
-          "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
-          "markdownDescription": "Return type and other trailing detail color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
-        },
-        "csharpFileStructure.colors.regionBorder": {
-          "type": "string",
-          "default": "",
-          "scope": "application",
-          "pattern": "^$|^#[0-9A-Fa-f]{6}$",
-          "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
-          "markdownDescription": "Region frame border color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
-        }
+          "csharpFileStructure.colors.iconForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Default symbol icon color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.fieldIconForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Field and constant icon color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.propertyIconForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Property and indexer icon color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.methodIconForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Method, constructor, destructor, and operator icon color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.regionForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Region name color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.nameForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Symbol name and signature color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.typeForeground": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Return type and other trailing detail color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          },
+          "csharpFileStructure.colors.regionBorder": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "pattern": "^$|^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "Enter a hex color such as #F180DA or leave the field empty.",
+            "markdownDescription": "Region frame border color. Enter a hex color such as `#F180DA`. Leave empty to use the theme color."
+          }
       }
     },
     "colors": [
       {
         "id": "csharpFileStructure.iconForeground",
         "description": "Default symbol icon color in the structure view.",
-        "defaults": {
-          "dark": "#A3AEB9",
-          "light": "#536878",
-          "highContrast": "foreground",
-          "highContrastLight": "foreground"
-        }
+        "defaults": { "dark": "#A3AEB9", "light": "#536878", "highContrast": "foreground", "highContrastLight": "foreground" }
       },
       {
         "id": "csharpFileStructure.fieldIconForeground",
         "description": "Field and constant icon color in the structure view.",
-        "defaults": {
-          "dark": "#5BC8F5",
-          "light": "#006D9A",
-          "highContrast": "foreground",
-          "highContrastLight": "foreground"
-        }
+        "defaults": { "dark": "#5BC8F5", "light": "#006D9A", "highContrast": "foreground", "highContrastLight": "foreground" }
       },
       {
         "id": "csharpFileStructure.propertyIconForeground",
         "description": "Property and indexer icon color in the structure view.",
-        "defaults": {
-          "dark": "#D9D876",
-          "light": "#786200",
-          "highContrast": "foreground",
-          "highContrastLight": "foreground"
-        }
+        "defaults": { "dark": "#D9D876", "light": "#786200", "highContrast": "foreground", "highContrastLight": "foreground" }
       },
       {
         "id": "csharpFileStructure.methodIconForeground",
         "description": "Method, constructor, destructor, and operator icon color in the structure view.",
-        "defaults": {
-          "dark": "#DE78F7",
-          "light": "#8A359D",
-          "highContrast": "foreground",
-          "highContrastLight": "foreground"
-        }
+        "defaults": { "dark": "#DE78F7", "light": "#8A359D", "highContrast": "foreground", "highContrastLight": "foreground" }
       },
       {
         "id": "csharpFileStructure.regionForeground",
         "description": "Region name color in the structure view.",
-        "defaults": {
-          "dark": "#9AABB7",
-          "light": "#435D6F",
-          "highContrast": "foreground",
-          "highContrastLight": "foreground"
-        }
+        "defaults": { "dark": "#9AABB7", "light": "#435D6F", "highContrast": "foreground", "highContrastLight": "foreground" }
       },
       {
         "id": "csharpFileStructure.nameForeground",
         "description": "Symbol names and signatures in the structure view.",
-        "defaults": {
-          "dark": "#A6A6A6",
-          "light": "#484848",
-          "highContrast": "foreground",
-          "highContrastLight": "foreground"
-        }
+        "defaults": { "dark": "#A6A6A6", "light": "#484848", "highContrast": "foreground", "highContrastLight": "foreground" }
       },
       {
         "id": "csharpFileStructure.typeForeground",
         "description": "Return types and other trailing details in the structure view.",
-        "defaults": {
-          "dark": "#F180DA",
-          "light": "#9B247D",
-          "highContrast": "foreground",
-          "highContrastLight": "foreground"
-        }
+        "defaults": { "dark": "#F180DA", "light": "#9B247D", "highContrast": "foreground", "highContrastLight": "foreground" }
       },
       {
         "id": "csharpFileStructure.regionBorder",
         "description": "Border color for region frames in the structure view.",
-        "defaults": {
-          "dark": "#626262",
-          "light": "#9D9D9D",
-          "highContrast": "contrastBorder",
-          "highContrastLight": "contrastBorder"
-        }
+        "defaults": { "dark": "#626262", "light": "#9D9D9D", "highContrast": "contrastBorder", "highContrastLight": "contrastBorder" }
       }
     ],
     "viewsContainers": {
