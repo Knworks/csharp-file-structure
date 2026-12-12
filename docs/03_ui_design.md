@@ -53,18 +53,18 @@ RelayCommand.cs
 
 ### 🏷️ 行の構成
 
-行は「展開マーク、種類アイコン、名前・シグネチャ、補足情報」の順。展開マークの位置を階層でそろえ、子がない行にも同じ位置に余白を設ける。ツリーは原文順に並べ、実在するRegionにだけグループ行を作る。
+行は「展開マーク、種類アイコン、名前・シグネチャ、補足情報」の順。リージョン名は展開マークの直後に表示する。展開マークの位置を階層でそろえ、子がない行にも同じ位置に余白を設ける。ツリーは原文順に並べ、実在するRegionにだけグループ行を作る。
 
 リージョンの枠は既定で表示し、見出しと表示中の子を囲む。`csharpFileStructure.showRegionFrames` で切り替える。種類アイコン、名前・シグネチャ、型・補足情報、リージョン名と枠は `workbench.colorCustomizations` の拡張機能用カラーIDで色を変更できる。
 
 | ノード | 行に表示する情報 | ナビゲーション先 |
 | --- | --- | --- |
 | C#の名前空間・型・メンバー | 種類アイコン、名前。呼出可能な宣言は引数の型を含むシグネチャと、該当する場合は戻り値を表示。フィールド・プロパティ・イベントは宣言型を補足 | 宣言名、演算子など、識別できる位置 |
-| C#のRegion | Region用アイコン、`#region` と名前 | 開始ディレクティブ |
+| C#のRegion | `#region` と名前 | 開始ディレクティブ |
 | XAMLの要素 | タグ名を接頭辞付きで表示し、識別属性は `x:Name`、`x:Key`、`x:Class`、`Name` の順で最初に存在する値を補足 | 開始タグの要素名 |
 | XMLの要素 | タグ名を接頭辞付きで表示し、`xml:id`、`id`、`name` の順で最初に存在する値を補足。名前空間URIは詳細表示で確認できる | 開始タグの要素名 |
 
-`x:` と `xml:` の属性判定は名前空間URIとローカル名を使う。XAML/XMLのコメントやテキストは行として表示しない。同梱したCodiconから型には `symbol-class` などの型別アイコン、メソッドには `symbol-method`、イベントには `symbol-event`、タグには `code`、Regionには `symbol-snippet` を使う。アイコンだけで種類を伝えず、読み上げ名に種別を含める。 [VS Codeの製品アイコン](https://code.visualstudio.com/api/references/icons-in-labels)
+`x:` と `xml:` の属性判定は名前空間URIとローカル名を使う。XAML/XMLのコメントやテキストは行として表示しない。同梱したCodiconから型には `symbol-class` などの型別アイコン、メソッドには `symbol-method`、イベントには `symbol-event`、タグには `code` を使う。読み上げ名には種別を含める。 [VS Codeの製品アイコン](https://code.visualstudio.com/api/references/icons-in-labels)
 
 ### 🔄 追従と保持
 

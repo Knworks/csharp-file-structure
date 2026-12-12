@@ -140,7 +140,7 @@ button[aria-pressed="true"] { background: var(--vscode-toolbar-activeBackground)
 .row > .codicon-symbol-method,
 .row > .codicon-symbol-function,
 .row > .codicon-symbol-operator { color: var(--vscode-csharpFileStructure-methodIconForeground, inherit); }
-.region > .row :is(.row-text, .kind-icon) { color: var(--vscode-csharpFileStructure-regionForeground, inherit); }
+.region > .row .row-text { color: var(--vscode-csharpFileStructure-regionForeground, inherit); }
 .row mark { font-weight: 600; color: var(--vscode-list-highlightForeground); background: transparent; }
 [aria-selected="true"] > .row {
     background: var(--vscode-list-inactiveSelectionBackground);

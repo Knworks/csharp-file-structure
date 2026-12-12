@@ -50,7 +50,7 @@ Set these colors under `workbench.colorCustomizations` in VS Code's `settings.js
 | `csharpFileStructure.fieldIconForeground` | Field and constant icons |
 | `csharpFileStructure.propertyIconForeground` | Property and indexer icons |
 | `csharpFileStructure.methodIconForeground` | Method and related icons |
-| `csharpFileStructure.regionForeground` | Region names and icons |
+| `csharpFileStructure.regionForeground` | Region names |
 | `csharpFileStructure.nameForeground` | Names and signatures |
 | `csharpFileStructure.typeForeground` | Return types and other trailing details |
 | `csharpFileStructure.regionBorder` | Region frames |

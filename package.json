@@ -87,7 +87,7 @@
       },
       {
         "id": "csharpFileStructure.regionForeground",
-        "description": "Region name and icon color in the structure view.",
+        "description": "Region name color in the structure view.",
         "defaults": { "dark": "#9AABB7", "light": "#435D6F", "highContrast": "foreground", "highContrastLight": "foreground" }
       },
       {

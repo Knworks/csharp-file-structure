@@ -680,6 +680,8 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     const selectionCount = () => frame.locator('[role="treeitem"][aria-selected="true"]').count();
     await expectAttribute(region, "aria-expanded", "true");
     await expectAttribute(nested, "aria-expanded", "true");
+    assert.equal(await region.locator(":scope > .row .kind-icon").count(), 0);
+    await region.locator(":scope > .row .disclosure").waitFor();
     await expectAttribute(toggle, "aria-pressed", "true");
     await toggle.locator(".codicon-target").waitFor();
     await toolbar.getByRole("button", { name: "出力…" }).locator(".codicon-export").waitFor();

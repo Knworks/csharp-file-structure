@@ -25,7 +25,7 @@ const icons: Readonly<Record<string, string>> = {
     FieldDeclaration: "symbol-field", ConstantDeclaration: "symbol-constant", PropertyDeclaration: "symbol-property",
     IndexerDeclaration: "symbol-property", EventDeclaration: "symbol-event", EventFieldDeclaration: "symbol-event",
     OperatorDeclaration: "symbol-operator", ConversionOperatorDeclaration: "symbol-operator",
-    Element: "code", Region: "symbol-snippet",
+    Element: "code",
 };
 
 let state: ViewState | undefined;
@@ -162,9 +162,10 @@ function render(next: ViewState): void {
 
 function renderRows(rows: readonly ViewRow[], parent: HTMLElement | DocumentFragment, depth: number): void {
     rows.forEach((row, index) => {
+        const isRegion = row.kind === "Region";
         const item = document.createElement("div");
         item.className = `indent-${Math.min(depth - 1, 6)}`;
-        item.classList.toggle("region", row.kind === "Region");
+        item.classList.toggle("region", isRegion);
         item.dataset.id = row.id;
         item.setAttribute("role", "treeitem");
         const kind = row.kind.replace(/Declaration$/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
@@ -182,8 +183,12 @@ function renderRows(rows: readonly ViewRow[], parent: HTMLElement | DocumentFrag
         const disclosure = document.createElement("span");
         disclosure.className = row.children.length
             ? `disclosure codicon codicon-chevron-${row.expanded ? "down" : "right"}` : "disclosure";
-        const kindIcon = document.createElement("span");
-        kindIcon.className = `kind-icon codicon codicon-${icons[row.kind] ?? "symbol-misc"}`;
+        line.append(disclosure);
+        if (!isRegion) {
+            const kindIcon = document.createElement("span");
+            kindIcon.className = `kind-icon codicon codicon-${icons[row.kind] ?? "symbol-misc"}`;
+            line.append(kindIcon);
+        }
         const text = document.createElement("span");
         text.className = "row-text";
         appendLabel(text, row.label, row.matchLabel, row.directMatch && !row.matchLabel && !row.matchDetail);
@@ -193,7 +198,7 @@ function renderRows(rows: readonly ViewRow[], parent: HTMLElement | DocumentFrag
             appendLabel(detail, row.detail, row.matchDetail, false);
             text.append(detail);
         }
-        line.append(disclosure, kindIcon, text);
+        line.append(text);
         item.append(line);
         parent.append(item);
         items.set(row.id, item);
