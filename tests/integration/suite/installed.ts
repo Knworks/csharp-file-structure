@@ -63,11 +63,11 @@ export async function run(): Promise<void> {
         const first = frame.getByRole("treeitem", { name: "Method NativeMethod() void", exact: true });
         await first.click({ timeout: 10_000 });
         const initialVersion = document.version;
-        await frame.getByRole("button", { name: "次のアイテムへ移動", exact: true }).press("Enter");
+        await frame.getByRole("button", { name: "Next Item", exact: true }).press("Enter");
         await frame.getByRole("treeitem", { name: "Method NextMethod() void", exact: true, selected: true }).waitFor();
         assert.equal(document.version, initialVersion);
         assert.equal(document.getText(), before);
-        await frame.getByRole("button", { name: "Regionで囲む", exact: true }).press("Enter");
+        await frame.getByRole("button", { name: "Wrap in Region", exact: true }).press("Enter");
         const name = page.locator(".quick-input-widget input");
         await name.fill("Installed");
         await name.press("Enter");

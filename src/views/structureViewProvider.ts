@@ -24,27 +24,27 @@ function isTreeKey(value: unknown): value is TreeKey {
 const editActions: readonly EditAction[] = ["wrapRegion", "unwrapRegion"];
 const colorNames = Object.keys(viewColorLabels);
 const hexColor = /^#[0-9a-f]{6}$/iu;
-const staleEdit = "文書または選択が変更されたため、編集しませんでした。現在の構造で選び直してください";
-const failedEdit = "編集を適用できませんでした。構造を更新します";
-const readonlyEdit = "読み取り専用のため、変更を適用できません";
-const staleExport = "対象の文書または検索条件が変わりました。現在の結果から出力し直してください";
-const cancelledExport = "出力を取り消しました";
+const staleEdit = "The document or selection changed. Select the items again to edit them.";
+const failedEdit = "Could not apply the edit. Refreshing the structure.";
+const readonlyEdit = "Cannot apply changes to a read-only document.";
+const staleExport = "The document or search changed. Export the current results again.";
+const cancelledExport = "Export canceled.";
 const saveMessages: Readonly<Record<SaveStatus, string>> = {
-    saved: "構造を保存しました",
+    saved: "Structure saved.",
     stale: staleExport,
-    source: "元の文書と同じファイルには保存できません。別の名前を選んでください",
-    exists: "保存先が既に存在します。別の名前を選んでください",
-    conflict: "保存中に同じ名前のファイルが作成されました。別の名前を選んでください",
-    linkUnsupported: "保存先のファイルシステムはハードリンクに対応していません。コピーは利用できます",
-    linkFailed: "保存先を確定できませんでした。ハードリンクの対応状況と保存先の権限を確認してください。コピーは利用できます",
-    failed: "構造を保存できませんでした。保存先と書き込み権限を確認してください",
+    source: "Cannot save over the source document. Choose a different file name.",
+    exists: "The destination already exists. Choose a different file name.",
+    conflict: "A file with the same name was created while saving. Choose a different file name.",
+    linkUnsupported: "The destination file system does not support hard links. You can still copy the structure.",
+    linkFailed: "Could not finalize the export. Check hard-link support and destination permissions. You can still copy the structure.",
+    failed: "Could not save the structure. Check the destination and write permissions.",
 };
 const editReasons: Readonly<Record<string, string>> = {
-    "non-region-directive": "プリプロセッサの影響範囲を確定できないため編集できません",
-    "crossing-region": "宣言と交差するRegionがあるため編集できません",
-    "ambiguous-edit-range": "コメントを含む編集範囲を確定できません",
-    "reparse-mismatch": "編集後の構造を確認できませんでした",
-    "unchanged": "編集後の本文が現在の本文と同じです",
+    "non-region-directive": "Cannot edit because the scope of the preprocessor directives is unclear.",
+    "crossing-region": "Cannot edit because a region crosses a declaration boundary.",
+    "ambiguous-edit-range": "Cannot determine the edit range, including its comments.",
+    "reparse-mismatch": "Could not verify the structure after the edit.",
+    "unchanged": "The edit would leave the document unchanged.",
 };
 
 /** Uses VS Code's own glob syntax to evaluate the effective per-resource settings. */
@@ -206,11 +206,11 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             const reasons = { ...state.reasons };
             if (pending) {
                 for (const action of editActions) {
-                    reasons[action] = "編集処理中です";
+                    reasons[action] = "Applying an edit…";
                 }
             }
             if (this.exporting && !reasons.export) {
-                reasons.export = "出力処理中です";
+                reasons.export = "Exporting…";
             }
             const settings = vscode.workspace.getConfiguration("csharpFileStructure");
             const showRegionFrames = settings.get<boolean>("showRegionFrames", false);
@@ -383,19 +383,19 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
         this.publish();
         let copying = false;
         try {
-            const operation = await vscode.window.showQuickPick(["保存", "コピー"], {
-                title: `出力方法 — ${snapshot.filename}`,
-                placeHolder: "保存またはクリップボードへのコピーを選択",
+            const operation = await vscode.window.showQuickPick(["Save", "Copy"], {
+                title: `Export Method — ${snapshot.filename}`,
+                placeHolder: "Choose whether to save or copy to the clipboard",
             });
             if (!proceed(operation)) {
                 return;
             }
-            copying = operation === "コピー";
+            copying = operation === "Copy";
             const formats = (Object.keys(exportExtensions) as ExportFormat[])
                 .map(format => ({ label: format }));
             const selectedFormat = await vscode.window.showQuickPick(formats, {
-                title: `出力形式 — ${snapshot.filename}`,
-                placeHolder: "TEXT・XML・HTMLから選択",
+                title: `Export Format — ${snapshot.filename}`,
+                placeHolder: "Choose TEXT, XML, or HTML",
             });
             if (!proceed(selectedFormat)) {
                 return;
@@ -406,7 +406,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             if (copying) {
                 if (isCurrent()) {
                     await vscode.env.clipboard.writeText(content);
-                    report("構造をクリップボードにコピーしました");
+                    report("Structure copied to the clipboard.");
                 } else {
                     report(staleExport);
                 }
@@ -417,7 +417,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             const source = document.uri.scheme === "file" ? document.uri : undefined;
             const directory = source ? vscode.Uri.joinPath(source, "..") : vscode.Uri.file(homedir());
             const destination = await vscode.window.showSaveDialog({
-                title: `構造を保存 — ${snapshot.filename}`,
+                title: `Save Structure — ${snapshot.filename}`,
                 defaultUri: vscode.Uri.joinPath(directory, `${snapshot.filename}.structure.${extension}`),
                 filters: { [format]: [extension] },
             });
@@ -425,16 +425,16 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
                 return;
             }
             if (destination.scheme !== "file") {
-                report("ローカルファイルを保存先に選んでください", true);
+                report("Choose a local file as the destination.", true);
                 return;
             }
 
             const result = await saveNewExport(destination.fsPath, source?.fsPath, content, isCurrent);
-            const cleanup = result.cleanupFailed ? "。一時ファイルを削除できませんでした" : "";
+            const cleanup = result.cleanupFailed ? " Could not remove the temporary file." : "";
             report(saveMessages[result.status] + cleanup,
                 result.cleanupFailed || (result.status !== "saved" && result.status !== "stale"));
         } catch {
-            report(copying ? "構造をクリップボードにコピーできませんでした" : saveMessages.failed, true);
+            report(copying ? "Could not copy the structure to the clipboard." : saveMessages.failed, true);
         } finally {
             this.exporting = false;
             this.publish("state", sameOrigin() ? "export" : undefined);
@@ -491,7 +491,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
 
         let applying = false;
         this.editing.add(uri);
-        status("Regionを確認中…");
+        status("Checking region…");
         this.publish();
         try {
             if (await this.checkFileReadonly(document)) {
@@ -510,9 +510,9 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             let operation: EditRequest["operation"];
             if (action === "wrapRegion") {
                 const name = await vscode.window.showInputBox({
-                    title: "Regionで囲む", placeHolder: "Region名", prompt: "Region名を入力してください",
+                    title: "Wrap in Region", placeHolder: "Region name", prompt: "Enter a region name",
                     validateInput: value => !value.trim() || /[\r\n\u0085\u2028\u2029]/u.test(value)
-                        ? "改行を含まないRegion名を入力してください" : undefined,
+                        ? "Enter a region name without line breaks." : undefined,
                 });
                 returnToView();
                 if (name === undefined) {
@@ -533,7 +533,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
                 return;
             }
             if (plan.rejectionReason) {
-                status(editReasons[plan.rejectionReason] ?? "選択した範囲は編集できません");
+                status(editReasons[plan.rejectionReason] ?? "Cannot edit the selected range.");
                 return;
             }
             const readonly = await this.checkFileReadonly(document);
@@ -602,7 +602,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             await vscode.workspace.getConfiguration("csharpFileStructure")
                 .update(`colors.${name}`, value || undefined, vscode.ConfigurationTarget.Global);
         } catch {
-            void vscode.window.showWarningMessage("色の設定を更新できませんでした");
+            void vscode.window.showWarningMessage("Could not update the color setting.");
         } finally {
             this.publish();
         }
@@ -617,7 +617,7 @@ export class StructureViewProvider implements vscode.WebviewViewProvider, vscode
             await vscode.workspace.getConfiguration("csharpFileStructure").update(
                 "autoNavigate", !this.autoNavigate, vscode.ConfigurationTarget.Global);
         } catch {
-            void vscode.window.showWarningMessage("自動移動の設定を更新できませんでした");
+            void vscode.window.showWarningMessage("Could not update the Auto Navigate setting.");
         } finally {
             this.updatingSetting = false;
             this.publish();

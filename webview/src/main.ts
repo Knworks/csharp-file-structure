@@ -120,10 +120,10 @@ function render(next: ViewState): void {
     statusIcon.hidden = !next.statusIcon;
     statusIcon.className = next.statusIcon ? `codicon codicon-${next.statusIcon}` : "";
     showText(element("match-count"), next.query && next.searchable
-        ? next.matchCount ? `一致 ${next.matchCount} 件` : "一致する項目がありません（0件）" : "");
+        ? next.matchCount ? `${next.matchCount} ${next.matchCount === 1 ? "match" : "matches"}` : "No matching items." : "");
     retry.hidden = !next.retry;
     auto.setAttribute("aria-pressed", String(next.autoNavigate));
-    auto.title = `自動移動 ${next.autoNavigate ? "ON" : "OFF"}`;
+    auto.title = `Auto Navigate: ${next.autoNavigate ? "On" : "Off"}`;
     autoIcon.className = next.autoNavigate ? "codicon codicon-go-to-file" : "codicon codicon-list-selection";
     for (const action of toolbarActions) {
         const button = element(action, HTMLButtonElement);

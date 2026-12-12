@@ -36,13 +36,13 @@ See the [requirements](docs/01_requirements.md) and [architecture](docs/02_archi
 
 ## 🪟 Views
 
-The Structure view displays the active file as a tree of C# declarations and regions or XAML and XML elements. All branches start expanded when a file is first shown.
+The Structure view displays the active file as a tree of C# declarations and regions or XAML and XML elements. All branches start expanded when a file is first shown. The extension interface is in English, and source names are displayed as written.
 
 ## ⚙️ Settings
 
 Use `csharpFileStructure.showRegionFrames` to show or hide region frames. Frames are disabled by default.
 
-In the Structure view, open **配色設定** (Color Settings) from the toolbar. Select an item and use the color swatch to open the color picker. Use **テーマ色に戻す** (Reset to Theme Color) to clear the override. To enter a hex value directly, search for `@ext:knworks.csharp-file-structure colors` in VS Code's Settings editor. Both controls update the same user settings.
+In the Structure view, open **Color Settings** from the toolbar. Select an item and use the color swatch to open the color picker. Use **Reset to Theme Color** to clear the override. To enter a hex value directly, search for `@ext:knworks.csharp-file-structure colors` in VS Code's Settings editor. Both controls update the same user settings.
 
 | Setting | Applies to |
 | --- | --- |

@@ -58,7 +58,7 @@ export function serializeStructure({ filename, roots }: StructureExport, format:
             lines.push("</structure>");
             break;
         case "HTML":
-            lines.push("<!doctype html>", '<html lang="ja">', "<head>", '  <meta charset="utf-8">',
+            lines.push("<!doctype html>", '<html lang="en">', "<head>", '  <meta charset="utf-8">',
                 `  <title>${escapeText(file)}</title>`,
                 "  <style>body { font-family: system-ui, sans-serif; } li { white-space: pre-wrap; }</style>",
                 "</head>", "<body>", `  <h1>${escapeText(file)}</h1>`, "  <ul>");

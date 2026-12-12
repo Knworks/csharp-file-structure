@@ -90,7 +90,7 @@ export class DocumentService {
         }
     }
 
-    /** Starts a fresh analysis after the user selects 再解析. */
+    /** Starts a fresh analysis after the user selects Retry Analysis. */
     public retry(): void {
         if (this.visible && this.blocked) {
             this.blocked = false;

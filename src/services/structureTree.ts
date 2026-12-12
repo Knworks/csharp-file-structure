@@ -85,7 +85,7 @@ export function displayRows(nodes: readonly FilteredNode[], expanded: ReadonlySe
         const label = node.kind === "Region" ? `#region ${node.name}` : node.signature ?? node.name;
         const baseDetail = node.identifier ?? node.declaredType ?? "";
         const extraAttribute = matchingAttribute && !baseDetail.toLowerCase().includes(needle);
-        const detail = extraAttribute ? [baseDetail, `属性 ${matchingAttribute}`].filter(Boolean).join(" · ") : baseDetail;
+        const detail = extraAttribute ? [baseDetail, `Attribute ${matchingAttribute}`].filter(Boolean).join(" · ") : baseDetail;
         return {
             id: node.id,
             kind: node.kind,

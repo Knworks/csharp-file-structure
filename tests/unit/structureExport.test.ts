@@ -30,7 +30,7 @@ it("exports only the allowed fields and normalizes XML-invalid characters in all
         "    </node>", "  </node>", "</structure>", "",
     ].join("\n"));
     assert.equal(serializeStructure(snapshot, "HTML"), [
-        "<!doctype html>", '<html lang="ja">', "<head>", '  <meta charset="utf-8">',
+        "<!doctype html>", '<html lang="en">', "<head>", '  <meta charset="utf-8">',
         '  <title>demo&amp;".cs</title>',
         "  <style>body { font-family: system-ui, sans-serif; } li { white-space: pre-wrap; }</style>",
         "</head>", "<body>", '  <h1>demo&amp;".cs</h1>', "  <ul>", "    <li>ClassDeclaration Demo", "      <ul>",

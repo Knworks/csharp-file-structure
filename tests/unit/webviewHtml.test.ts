@@ -11,6 +11,12 @@ describe("renderWebviewHtml", () => {
         iconsUri: "https://webview.example/codicon.css",
     });
 
+    it("declares English and renders English interface text", () => {
+        assert.match(html, /<html lang="en">/);
+        assert.match(html, /aria-label="Color Settings"/);
+        assert.doesNotMatch(html, /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u);
+    });
+
     it("restricts scripts to the nonce and denies other sources by default", () => {
         assert.match(html, /Content-Security-Policy" content="default-src 'none'; style-src https:\/\/webview\.example; font-src https:\/\/webview\.example; script-src 'nonce-abc123'"/);
     });

@@ -30,7 +30,7 @@ export async function run(): Promise<void> {
         const api = await extension.activate();
         await vscode.commands.executeCommand(showStructureCommandId);
         const frame = await findFrame(browser);
-        const search = frame.getByRole("textbox", { name: "構造を検索" });
+        const search = frame.getByRole("textbox", { name: "Search structure" });
         for (const language of ["csharp", "xml", "xaml"] as const) {
             const text = fixture(language);
             const filename = `Performance.${language === "csharp" ? "cs" : language}`;

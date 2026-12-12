@@ -217,7 +217,7 @@ async function verifyEditing(page: Page, frame: Frame, root: string, probe: Retu
     const second = item(frame, "Method Second() void");
     const status = frame.locator("#edit-status");
     const originalVersion = document.version;
-    const wrap = frame.getByRole("button", { name: "Regionで囲む" });
+    const wrap = frame.getByRole("button", { name: "Wrap in Region" });
     const name = page.locator(".quick-input-widget input");
 
     await first.click();
@@ -235,7 +235,7 @@ async function verifyEditing(page: Page, frame: Frame, root: string, probe: Retu
     assert.equal(await editor.edit(builder => builder.insert(document.positionAt(original.length), "\n// concurrent edit")), true);
     await name.fill("Stale");
     await name.press("Enter");
-    await until(async () => (await status.textContent())?.includes("変更されたため"), "stale Region plan");
+    await until(async () => (await status.textContent())?.includes("The document or selection changed"), "stale Region plan");
     assert.equal(document.getText(), concurrentText);
     await focusSourceEditor(page);
     await vscode.commands.executeCommand("undo");
@@ -263,7 +263,7 @@ async function verifyEditing(page: Page, frame: Frame, root: string, probe: Retu
     assert.equal(probe.applications, applications + 1);
     const group = item(frame, "Region #region Group");
     await group.locator(":scope > .row").click();
-    const unwrap = frame.getByRole("button", { name: "Region解除" });
+    const unwrap = frame.getByRole("button", { name: "Unwrap Region" });
     await expectAttribute(unwrap, "aria-disabled", "false");
     const extra = "\n// overlapping editor action";
     probe.competeAfterApply(async () => {
@@ -271,7 +271,7 @@ async function verifyEditing(page: Page, frame: Frame, root: string, probe: Retu
         assert.equal(await editor.edit(builder => builder.insert(document.positionAt(original.length), extra)), true);
     });
     await unwrap.press("Enter");
-    await until(async () => (await status.textContent())?.includes("構造を更新します"), "post-apply verification failure");
+    await until(async () => (await status.textContent())?.includes("Refreshing the structure"), "post-apply verification failure");
     assert.equal(document.getText(), original + extra);
     await focusSourceEditor(page);
     await vscode.commands.executeCommand("undo");
@@ -303,15 +303,15 @@ async function verifyFilePermissionRecovery(frame: Frame, root: string, probe: R
     const source = "class FilePermission { void First() {} void Second() {} }";
     const first = item(frame, "Method First() void");
     const second = item(frame, "Method Second() void");
-    const wrap = frame.getByRole("button", { name: "Regionで囲む" });
-    const next = frame.getByRole("button", { name: "次のアイテムへ移動" });
+    const wrap = frame.getByRole("button", { name: "Wrap in Region" });
+    const next = frame.getByRole("button", { name: "Next Item" });
     await writeFile(path, source);
     await chmod(path, 0o444);
     try {
         const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(path)));
         await expectDocument(frame, filename);
         await first.click();
-        await expectAttribute(wrap, "title", "Regionで囲む — 読み取り専用の文書です");
+        await expectAttribute(wrap, "title", "Wrap in Region — This document is read-only.");
         await expectAttribute(next, "aria-disabled", "false");
         await next.press("Enter");
         await expectAttribute(second, "aria-selected", "true");
@@ -361,7 +361,7 @@ async function verifyClearedEditStatus(page: Page, frame: Frame, root: string): 
         });
     });
     const source = "class Notice {\n    void First() {}\n    void Second() {}\n}";
-    const wrap = frame.getByRole("button", { name: "Regionで囲む" });
+    const wrap = frame.getByRole("button", { name: "Wrap in Region" });
     const status = frame.locator("#edit-status");
     for (const failure of [false, true]) {
         const filename = failure ? "FailedEdit.cs" : "RejectedEdit.cs";
@@ -376,7 +376,7 @@ async function verifyClearedEditStatus(page: Page, frame: Frame, root: string): 
         const name = page.locator(".quick-input-widget input");
         await name.fill("Region");
         await name.press("Enter");
-        const expected = failure ? "構造を更新します" : "プリプロセッサ";
+        const expected = failure ? "Refreshing the structure" : "preprocessor directives";
         await until(async () => (await status.textContent())?.includes(expected), "the visible edit result");
         await body.evaluate(node => node.setAttribute("data-empty-edit-status", "unobserved"));
         assert.equal(editor.document.isDirty, false);
@@ -418,10 +418,10 @@ async function verifyAdjacentSelection(frame: Frame, root: string, probe: Return
         ["Selection.xaml", "<Root><First/><Second/></Root>", "Element First", "Element Second"],
         ["Selection.xml", "<root><first/><second/></root>", "Element first", "Element second"],
     ] as const;
-    const previous = frame.getByRole("button", { name: "前のアイテムへ移動" });
-    const next = frame.getByRole("button", { name: "次のアイテムへ移動" });
-    const automatic = frame.getByRole("button", { name: "自動移動" });
-    const search = frame.getByRole("textbox", { name: "構造を検索" });
+    const previous = frame.getByRole("button", { name: "Previous Item" });
+    const next = frame.getByRole("button", { name: "Next Item" });
+    const automatic = frame.getByRole("button", { name: "Auto Navigate" });
+    const search = frame.getByRole("textbox", { name: "Search structure" });
     for (const [filename, text, firstLabel, secondLabel] of cases) {
         const editor = await showFile(root, filename, text);
         await expectDocument(frame, filename);
@@ -472,9 +472,9 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     const gamma = item(frame, "Method Gamma() void");
     const region = item(frame, "Region #region 日本語の処理");
     const nested = item(frame, "Region #region Nested");
-    const search = frame.getByRole("textbox", { name: "構造を検索" });
+    const search = frame.getByRole("textbox", { name: "Search structure" });
     const toolbar = frame.getByRole("toolbar");
-    const toggle = toolbar.getByRole("button", { name: "自動移動" });
+    const toggle = toolbar.getByRole("button", { name: "Auto Navigate" });
     const beforeEdit = editor.document.getText();
     const selectionCount = () => frame.locator('[role="treeitem"][aria-selected="true"]').count();
     await expectAttribute(region, "aria-expanded", "true");
@@ -483,7 +483,7 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     await region.locator(":scope > .row .disclosure").waitFor();
     await expectAttribute(toggle, "aria-pressed", "true");
     await toggle.locator(".codicon-go-to-file").waitFor();
-    await toolbar.getByRole("button", { name: "出力…" }).locator(".codicon-share").waitFor();
+    await toolbar.getByRole("button", { name: "Export…" }).locator(".codicon-share").waitFor();
     const toolbarGlyphs = await toolbar.locator("button > .codicon").evaluateAll(nodes =>
         nodes.map(node => getComputedStyle(node, "::before").content));
     assert.equal(toolbarGlyphs.length, 9);
@@ -564,7 +564,7 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
     assert.equal(await search.inputValue(), "日本語");
     await cdp.send("Input.insertText", { text: "日本語" });
     await cdp.detach();
-    await frame.getByText("一致 1 件", { exact: true }).waitFor();
+    await frame.getByText("1 match", { exact: true }).waitFor();
     assert.equal(probe.messages.filter(message => message.type === "filter").length, inputEvents + 1);
     assert.equal(await alpha.count(), 0);
     await expectAttribute(item(frame, "Class Demo"), "aria-expanded", "true");
@@ -608,18 +608,18 @@ async function verifySearchAndSelection(page: Page, frame: Frame, editor: vscode
 }
 
 async function verifyColorPicker(frame: Frame): Promise<void> {
-    const pickerButton = frame.getByRole("button", { name: "配色設定" });
-    const dialog = frame.getByRole("dialog", { name: "配色設定" });
+    const pickerButton = frame.getByRole("button", { name: "Color Settings" });
+    const dialog = frame.getByRole("dialog", { name: "Color Settings" });
     const icon = item(frame, "Method Alpha() void").locator(".kind-icon");
     const themeColor = await icon.evaluate(node => getComputedStyle(node).color);
     const setting = () => vscode.workspace.getConfiguration("csharpFileStructure").get<string>("colors.methodIconForeground");
     await pickerButton.press("Enter");
-    const target = dialog.getByLabel("対象");
+    const target = dialog.getByLabel("Target");
     await expectFocused(target);
     assert.equal(await target.locator("option").count(), 8);
     await target.selectOption("methodIconForeground");
     const color = dialog.locator('input[type="color"]');
-    const reset = dialog.getByRole("button", { name: "テーマ色に戻す" });
+    const reset = dialog.getByRole("button", { name: "Reset to Theme Color" });
     assert.equal(await reset.isDisabled(), true);
     await color.fill("#2468ac");
     await until(() => setting() === "#2468ac", "picker value saved to extension settings");
@@ -627,7 +627,7 @@ async function verifyColorPicker(frame: Frame): Promise<void> {
     await reset.click();
     await until(() => setting() === "", "picker reset to theme");
     await until(async () => await icon.evaluate(node => getComputedStyle(node).color) === themeColor, "picker theme color restored");
-    await dialog.getByRole("button", { name: "閉じる" }).click();
+    await dialog.getByRole("button", { name: "Close" }).click();
     await dialog.waitFor({ state: "hidden" });
     await expectFocused(pickerButton);
 }
@@ -663,7 +663,7 @@ async function verifyFollowing(frame: Frame, root: string, editor: vscode.TextEd
     probe.hold(version + 1);
     const changed = performance.now();
     assert.equal(await editor.edit(builder => builder.insert(new vscode.Position(0, 0), "// HeldOldVersion\n")), true);
-    await frame.getByText("構造を更新中…", { exact: true }).waitFor();
+    await frame.getByText("Updating structure…", { exact: true }).waitFor();
     await expectAttribute(frame.getByRole("tree"), "aria-disabled", "true");
     await probe.waitHeld();
     const requested = probe.requests.find(entry => entry.snapshot.uri === editor.document.uri.toString()
@@ -685,16 +685,16 @@ async function verifyFollowing(frame: Frame, root: string, editor: vscode.TextEd
     const first = item(frame, "Element entry First");
     await first.waitFor();
     assert.equal(await frame.locator("#filename-text").textContent(), "Example.xml");
-    const search = frame.getByRole("textbox", { name: "構造を検索" });
+    const search = frame.getByRole("textbox", { name: "Search structure" });
     await search.fill("隠し属性");
-    await item(frame, "Element entry First · 属性 key").waitFor();
+    await item(frame, "Element entry First · Attribute key").waitFor();
     assert.equal(await item(frame, "Element entry Second").count(), 0);
     await search.fill("不一致");
-    await frame.getByText("一致する項目がありません（0件）", { exact: true }).waitFor();
-    await frame.getByRole("button", { name: "検索をクリア" }).click();
+    await frame.getByText("No matching items.", { exact: true }).waitFor();
+    await frame.getByRole("button", { name: "Clear Search" }).click();
     await first.waitFor();
     await showFile(root, "Unsupported.txt", "not source");
-    await frame.getByRole("status").getByText("このファイル形式は対象外です", { exact: true }).waitFor();
+    await frame.getByRole("status").getByText("This file type is not supported.", { exact: true }).waitFor();
     await frame.locator("#status-icon.codicon-circle-slash").waitFor();
     await probe.release();
     await expectAttribute(frame.locator("#tree"), "hidden", "");
@@ -740,11 +740,11 @@ async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<Fram
             await parent.locator("#active-frame").evaluate((node, value) => { node.style.width = `${value}px`; }, width);
             await until(() => frame.evaluate(value => innerWidth === value, width), `a ${width}-pixel Webview viewport`);
             const longRow = item(frame, /VeryLongSignature/);
-            const expand = frame.getByRole("button", { name: "全展開" });
-            const collapse = frame.getByRole("button", { name: "全折りたたみ" });
-            const previous = frame.getByRole("button", { name: "前のアイテムへ移動" });
-            const search = frame.getByRole("textbox", { name: "構造を検索" });
-            const tree = frame.getByRole("tree", { name: "構造" });
+            const expand = frame.getByRole("button", { name: "Expand All" });
+            const collapse = frame.getByRole("button", { name: "Collapse All" });
+            const previous = frame.getByRole("button", { name: "Previous Item" });
+            const search = frame.getByRole("textbox", { name: "Search structure" });
+            const tree = frame.getByRole("tree", { name: "Structure" });
             await expand.focus();
             await expand.press("ArrowRight");
             await expectFocused(collapse);
@@ -826,10 +826,10 @@ async function verifyLayout(page: Page, editor: vscode.TextEditor): Promise<Fram
     }
     const root = item(frame, "Class Demo");
     const region = item(frame, "Region #region 日本語の処理");
-    await frame.getByRole("button", { name: "全展開" }).press("Enter");
+    await frame.getByRole("button", { name: "Expand All" }).press("Enter");
     await expectAttribute(region, "aria-expanded", "true");
     await expectAttribute(item(frame, "Region #region Nested"), "aria-expanded", "true");
-    await frame.getByRole("button", { name: "全折りたたみ" }).press("Enter");
+    await frame.getByRole("button", { name: "Collapse All" }).press("Enter");
     await expectAttribute(root, "aria-expanded", "false");
     assert.equal(await region.count(), 0);
     console.log("G3-B/G3-F: keyboard expand-all and collapse-all updated the real tree and ARIA.");
@@ -842,7 +842,7 @@ async function verifyReadonlySetting(frame: Frame, root: string, probe: ReturnTy
     const configuration = vscode.workspace.getConfiguration("files");
     const target = vscode.ConfigurationTarget.Global;
     const include = { "**/ConfiguredReadonly.cs": true };
-    const reason = "読み取り専用の文書です";
+    const reason = "This document is read-only.";
     await configuration.update("readonlyInclude", include, target);
     try {
         const editor = await showFile(root, filename, source);
@@ -852,9 +852,9 @@ async function verifyReadonlySetting(frame: Frame, root: string, probe: ReturnTy
         const selected = item(frame, "Method First() void");
         await selected.click();
         await expectAttribute(selected, "aria-selected", "true");
-        const wrap = frame.getByRole("button", { name: "Regionで囲む" });
+        const wrap = frame.getByRole("button", { name: "Wrap in Region" });
         await expectAttribute(wrap, "aria-disabled", "true");
-        await expectAttribute(wrap, "title", `Regionで囲む — ${reason}`);
+        await expectAttribute(wrap, "title", `Wrap in Region — ${reason}`);
         await expectAttribute(wrap, "aria-describedby", "wrapRegion-reason");
         assert.equal(await frame.locator("#wrapRegion-reason").textContent(), reason);
         await wrap.focus();
@@ -866,9 +866,9 @@ async function verifyReadonlySetting(frame: Frame, root: string, probe: ReturnTy
 
         // The open document reflects configuration changes without a file switch or a text edit.
         await configuration.update("readonlyExclude", include, target);
-        await expectAttribute(wrap, "title", "Regionで囲む");
+        await expectAttribute(wrap, "title", "Wrap in Region");
         await configuration.update("readonlyExclude", undefined, target);
-        await expectAttribute(wrap, "title", `Regionで囲む — ${reason}`);
+        await expectAttribute(wrap, "title", `Wrap in Region — ${reason}`);
         assert.equal(editor.document.getText(), source);
         assert.equal(editor.document.isDirty, false);
         console.log("R1/G3-F: writable C# file marked read-only by files.readonlyInclude; pointer, keyboard, ARIA and live exclusion verified.");

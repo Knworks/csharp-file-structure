@@ -29,9 +29,9 @@ interface DocumentExpansion {
     readonly languageId: string;
 }
 
-const waiting = "現在の構造が確定していません";
+const waiting = "The current structure is not ready.";
 const limitNames: Readonly<Record<string, string>> = {
-    "document-limit": "文書サイズ", "depth-limit": "階層の深さ", "node-limit": "項目数",
+    "document-limit": "document size", "depth-limit": "tree depth", "node-limit": "number of items",
 };
 
 /** Owns the view state and validates tree operations against the accepted analysis. */
@@ -387,23 +387,23 @@ export class StructureService {
                 canClose ||= row.expanded;
             });
         }
-        const unavailable = !this.document ? "対象の文書がありません"
-            : this.analysis.kind === "unsupported" ? "このファイル形式は対象外です"
+        const unavailable = !this.document ? "No active document."
+            : this.analysis.kind === "unsupported" ? "This file type is not supported."
                 : this.interactive ? "" : waiting;
-        const partial = unavailable || (this.result?.status === "partial" ? "構文に問題があります" : "");
-        const edit = partial || (this.document?.readonly ? "読み取り専用の文書です"
-            : this.query ? "検索中はソースを編集できません"
-                : this.selected.size === 0 ? "項目を選択してください" : "");
+        const partial = unavailable || (this.result?.status === "partial" ? "The file contains syntax errors." : "");
+        const edit = partial || (this.document?.readonly ? "This document is read-only."
+            : this.query ? "Source editing is unavailable while searching."
+                : this.selected.size === 0 ? "Select an item." : "");
         const reasons = {
-            expandAll: canOpen ? "" : unavailable || "展開できる項目がありません",
-            collapseAll: canClose ? "" : unavailable || "折りたためる項目がありません",
+            expandAll: canOpen ? "" : unavailable || "No items to expand.",
+            collapseAll: canClose ? "" : unavailable || "No items to collapse.",
             previousItem: unavailable || (this.selectionDestination("previous") === undefined
-                ? this.order.length ? "表示項目の先頭です" : "表示項目がありません" : ""),
+                ? this.order.length ? "Already at the first visible item." : "No visible items." : ""),
             nextItem: unavailable || (this.selectionDestination("next") === undefined
-                ? this.order.length ? "表示項目の末尾です" : "表示項目がありません" : ""),
+                ? this.order.length ? "Already at the last visible item." : "No visible items." : ""),
             wrapRegion: edit,
             unwrapRegion: edit,
-            export: partial || (this.filteredRoots.length ? "" : "出力できる構造がありません"),
+            export: partial || (this.filteredRoots.length ? "" : "No structure to export."),
         };
         if (edit) {
             return reasons;
@@ -418,43 +418,43 @@ export class StructureService {
         const continuous = indices.length === this.selected.size && end - start + 1 === indices.length;
         const csharp = first.node.kind !== "Element";
         const selection = first.siblings.slice(start, end + 1);
-        const rangeReason = !continuous ? "同じ階層の連続した項目を選択してください"
-            : this.selected.size > 128 ? "選択できる編集単位は128件までです" : "";
+        const rangeReason = !continuous ? "Select consecutive items with the same parent."
+            : this.selected.size > 128 ? "Select no more than 128 items." : "";
         const container = this.containerOf(first.parent);
         const inType = container !== undefined && ["ClassDeclaration", "StructDeclaration", "InterfaceDeclaration",
             "RecordDeclaration", "RecordStructDeclaration"].includes(container.kind);
-        reasons.wrapRegion = !csharp ? "C#の文書が必要です" : rangeReason || (inType
+        reasons.wrapRegion = !csharp ? "Open a C# document." : rangeReason || (inType
             && selection.every(node => node.kind !== "Region" && node.kind !== "EnumMemberDeclaration")
-            ? "" : "同じ階層の連続したC#メンバーを選択してください");
-        reasons.unwrapRegion = !csharp ? "C#の文書が必要です" : first.node.kind === "Region" && this.selected.size === 1
-            ? "" : "解除するRegionを1件選択してください";
+            ? "" : "Select consecutive C# members with the same parent.");
+        reasons.unwrapRegion = !csharp ? "Open a C# document." : first.node.kind === "Region" && this.selected.size === 1
+            ? "" : "Select one region to unwrap.";
         return reasons;
     }
 
     private status(): [string, ViewState["statusIcon"]] {
         switch (this.analysis.kind) {
             case "hidden": return ["", ""];
-            case "unsupported": return this.document ? ["このファイル形式は対象外です", "circle-slash"]
-                : ["エディタでC#、XAML、XMLファイルを開いてください", ""];
-            case "loading": return [this.result ? "構造を更新中…" : "構造を解析中…", ""];
-            case "failure": return ["構造を取得できませんでした", "warning"];
+            case "unsupported": return this.document ? ["This file type is not supported.", "circle-slash"]
+                : ["Open a C#, XAML, or XML file.", ""];
+            case "loading": return [this.result ? "Updating structure…" : "Analyzing structure…", ""];
+            case "failure": return ["Could not analyze the structure.", "warning"];
             case "result": {
                 const { status, diagnostics, roots } = this.analysis.result;
                 const limit = diagnostics.find(item => limitNames[item.code]);
                 if (limit) {
-                    return [`文書が解析上限を超えています（${limitNames[limit.code]}）`, "warning"];
+                    return [`The document exceeds an analysis limit (${limitNames[limit.code]}).`, "warning"];
                 }
                 if (status === "error") {
                     const format = this.document?.path.toLowerCase().endsWith(".xaml") || this.document?.languageId === "xaml"
                         ? "XAML" : "XML";
-                    return [`${format}の構造を表示できません`, "warning"];
+                    return [`${format} structure could not be displayed.`, "warning"];
                 }
                 if (status === "partial") {
                     return [diagnostics.some(item => item.code === "crossing-region")
-                        ? "宣言の境界と交差するRegionを除外しました。確認できた構造を表示しています"
-                        : "構文に問題があります。確認できた構造を表示しています", "warning"];
+                        ? "Showing the available structure. Regions that cross declaration boundaries are excluded."
+                        : "The file contains syntax errors. Showing the available structure.", "warning"];
                 }
-                return [roots.length ? "" : "表示できる構造はありません", ""];
+                return [roots.length ? "" : "No structure to display.", ""];
             }
         }
     }

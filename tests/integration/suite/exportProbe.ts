@@ -28,7 +28,7 @@ const expected = {
         "    </node>", "  </node>", "</structure>", "",
     ].join("\n"),
     HTML: [
-        "<!doctype html>", '<html lang="ja">', "<head>", '  <meta charset="utf-8">',
+        "<!doctype html>", '<html lang="en">', "<head>", '  <meta charset="utf-8">',
         "  <title>Output&amp;𠮷.cs</title>",
         "  <style>body { font-family: system-ui, sans-serif; } li { white-space: pre-wrap; }</style>",
         "</head>", "<body>", "  <h1>Output&amp;𠮷.cs</h1>", "  <ul>", "    <li>ClassDeclaration Demo", "      <ul>",
@@ -64,7 +64,7 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
     const sourceVersion = sourceDocument.version;
     const configuration = vscode.workspace.getConfiguration("files");
     const settingTarget = vscode.ConfigurationTarget.Global;
-    const button = frame.getByRole("button", { name: "出力…" });
+    const button = frame.getByRole("button", { name: "Export…" });
     const search = frame.locator("#search");
     const quickInput = page.locator(".quick-input-widget input:visible");
     const toast = page.locator(".notification-toast");
@@ -79,16 +79,16 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
         await page.locator(".quick-input-widget .quick-input-list").getByText(text, { exact: true }).click();
     }
 
-    async function begin(operation: "保存" | "コピー", format: keyof typeof expected, name = filename): Promise<void> {
-        assert.ok(operation === "保存" || isolateClipboard, "Clipboard test blocked outside a private display.");
+    async function begin(operation: "Save" | "Copy", format: keyof typeof expected, name = filename): Promise<void> {
+        assert.ok(operation === "Save" || isolateClipboard, "Clipboard test blocked outside a private display.");
         await ready();
         await button.press("Enter");
-        await page.getByText("出力方法 — " + name, { exact: true }).waitFor();
+        await page.getByText("Export Method — " + name, { exact: true }).waitFor();
         await frame.locator('#export[aria-disabled="true"]').waitFor();
         await pick(operation);
-        await page.getByText("出力形式 — " + name, { exact: true }).waitFor();
+        await page.getByText("Export Format — " + name, { exact: true }).waitFor();
         await pick(format);
-        if (operation === "保存") {
+        if (operation === "Save") {
             const defaultName = name + ".structure." + extensions[format];
             await page.waitForFunction(value => Array.from(document.querySelectorAll<HTMLInputElement>(".quick-input-widget input"))
                 .some(input => input.value.endsWith(value)), defaultName, { timeout: 10_000 });
@@ -103,8 +103,8 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
 
     async function verifyCopy(format: keyof typeof expected, content: string, name = filename): Promise<void> {
         if (isolateClipboard) {
-            await begin("コピー", format, name);
-            await status("構造をクリップボードにコピーしました");
+            await begin("Copy", format, name);
+            await status("Structure copied to the clipboard.");
             assert.equal(await vscode.env.clipboard.readText(), content);
         }
     }
@@ -122,27 +122,27 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
         await configuration.update("readonlyInclude", { "**/Output*.cs": true }, settingTarget);
         await frame.getByRole("treeitem", { name: "Class Demo", exact: true }).waitFor();
         await search.fill("no matching entry");
-        await frame.locator('#export[title$="出力できる構造がありません"]').waitFor();
+        await frame.locator('#export[title$="No structure to export."]').waitFor();
         await search.fill("Pick");
         const first = frame.getByRole("treeitem", { name: "Method First() int", exact: true });
         await ready();
-        await frame.getByRole("button", { name: "全展開" }).click();
+        await frame.getByRole("button", { name: "Expand All" }).click();
         await first.click();
-        await frame.locator('#wrapRegion[title*="読み取り専用"]').waitFor();
-        await frame.getByRole("button", { name: "全折りたたみ" }).click();
+        await frame.locator('#wrapRegion[title*="read-only"]').waitFor();
+        await frame.getByRole("button", { name: "Collapse All" }).click();
         await first.waitFor({ state: "hidden" });
 
         for (const [format, extension] of Object.entries(extensions) as [keyof typeof expected, string][]) {
-            await begin("保存", format);
+            await begin("Save", format);
             const path = join(folder, filename + ".structure." + extension);
             await quickInput.press("Enter");
-            await status("構造を保存しました");
+            await status("Structure saved.");
             assert.deepEqual(await fs.readFile(path), Buffer.from(expected[format], "utf8"));
 
-            await frame.getByRole("button", { name: "全展開" }).click();
+            await frame.getByRole("button", { name: "Expand All" }).click();
             await first.click();
             await verifyCopy(format, expected[format]);
-            await frame.getByRole("button", { name: "全折りたたみ" }).click();
+            await frame.getByRole("button", { name: "Collapse All" }).click();
         }
 
         const parsed = await frame.locator("body").evaluate((_body, data) => {
@@ -162,34 +162,34 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
             + (isolateClipboard ? "G3-E AC1: real clipboard matches TEXT, XML and HTML on a private Xvfb display.\n"
                 : "G3-E clipboard: NOT VERIFIED (partial regression mode; no clipboard operations).\n"));
 
-        await begin("保存", "TEXT");
+        await begin("Save", "TEXT");
         await quickInput.press("Escape");
-        await status("出力を取り消しました");
+        await status("Export canceled.");
         assert.equal(await button.evaluate(node => document.activeElement === node), true);
 
         const occupied = join(folder, "occupied.txt");
         await fs.writeFile(occupied, "keep existing");
-        await begin("保存", "TEXT");
+        await begin("Save", "TEXT");
         await savePath(occupied, true);
-        await status("保存先が既に存在します。別の名前を選んでください");
+        await status("The destination already exists. Choose a different file name.");
         assert.equal(await fs.readFile(occupied, "utf8"), "keep existing");
 
         const alias = join(folder, "alias.txt");
         await fs.link(sourcePath, alias);
-        await begin("保存", "TEXT");
+        await begin("Save", "TEXT");
         await savePath(alias, true);
-        await status("元の文書と同じファイルには保存できません。別の名前を選んでください");
+        await status("Cannot save over the source document. Choose a different file name.");
         assert.equal(await fs.readFile(alias, "utf8"), source);
 
         const stale = join(folder, "stale.txt");
-        await begin("保存", "TEXT");
+        await begin("Save", "TEXT");
         await quickInput.waitFor();
         const request = messages.filter(message => message.type === "export").at(-1);
         assert.ok(request);
         replay({ ...request, type: "filter", query: "Second" });
         replay({ ...request, type: "filter", query: "Pick" });
         await savePath(stale);
-        await status("対象の文書または検索条件が変わりました。現在の結果から出力し直してください");
+        await status("The document or search changed. Export the current results again.");
         await assert.rejects(fs.stat(stale), { code: "ENOENT" });
 
         const originalFs = require("node:fs/promises") as typeof fs;
@@ -231,25 +231,25 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
             return handle;
         };
         try {
-            await begin("保存", "TEXT");
+            await begin("Save", "TEXT");
             await savePath(race);
-            await status("保存中に同じ名前のファイルが作成されました。別の名前を選んでください");
+            await status("A file with the same name was created while saving. Choose a different file name.");
             assert.equal(competitorCreated, true, "The independent competitor must create the canonical destination before link");
             assert.equal(await fs.readFile(race, "utf8"), "competing file");
             changeFilterAfterWrite = true;
-            await begin("保存", "TEXT");
+            await begin("Save", "TEXT");
             await savePath(staleDuringWrite);
-            await status("対象の文書または検索条件が変わりました。現在の結果から出力し直してください");
+            await status("The document or search changed. Export the current results again.");
             await assert.rejects(fs.stat(staleDuringWrite), { code: "ENOENT" });
             changeFilterAfterWrite = false;
-            await begin("保存", "TEXT");
+            await begin("Save", "TEXT");
             await savePath(unsupported);
-            await status("保存先のファイルシステムはハードリンクに対応していません。コピーは利用できます");
+            await status("The destination file system does not support hard links. You can still copy the structure.");
             await assert.rejects(fs.stat(unsupported), { code: "ENOENT" });
             failWrite = true;
-            await begin("保存", "TEXT");
+            await begin("Save", "TEXT");
             await savePath(unwritable);
-            await status("構造を保存できませんでした。保存先と書き込み権限を確認してください");
+            await status("Could not save the structure. Check the destination and write permissions.");
             await assert.rejects(fs.stat(unwritable), { code: "ENOENT" });
             await verifyCopy("TEXT", expected.TEXT);
         } finally {
@@ -272,18 +272,18 @@ export async function verifyExport(page: Page, frame: Frame, root: string,
         const xamlEditor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(xamlPath)));
         await frame.getByRole("treeitem", { name: "Element Text attribute-secret", exact: true }).waitFor();
         await search.fill("attribute-secret");
-        await begin("保存", "TEXT", xamlName);
+        await begin("Save", "TEXT", xamlName);
         await quickInput.press("Enter");
-        await status("構造を保存しました");
+        await status("Structure saved.");
         assert.equal(await fs.readFile(join(folder, xamlName + ".structure.txt"), "utf8"), expectedXaml);
         await verifyCopy("TEXT", expectedXaml, xamlName);
 
         const staleVersion = join(folder, "stale-version.txt");
-        await begin("保存", "TEXT", xamlName);
+        await begin("Save", "TEXT", xamlName);
         await quickInput.waitFor();
         assert.equal(await xamlEditor.edit(builder => builder.insert(new vscode.Position(0, 0), "<!--changed-->")), true);
         await savePath(staleVersion);
-        await status("対象の文書または検索条件が変わりました。現在の結果から出力し直してください");
+        await status("The document or search changed. Export the current results again.");
         await assert.rejects(fs.stat(staleVersion), { code: "ENOENT" });
         assert.equal(await fs.readFile(xamlPath, "utf8"), xamlSource);
         await vscode.commands.executeCommand("workbench.action.files.revert");
